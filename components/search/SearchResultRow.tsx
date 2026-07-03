@@ -16,7 +16,10 @@ export function SearchResultRow({
       className="mb-2 flex items-center gap-3 rounded-card p-2.5"
       style={{ background: "var(--color-card)" }}
     >
-      <Link href={`/show/${result.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+      <Link
+        href={result.tracked ? `/show/${result.id}/episodes` : `/show/${result.id}`}
+        className="flex min-w-0 flex-1 items-center gap-3"
+      >
         <PosterPlaceholder label="POSTER" className="h-[74px] w-[52px] rounded-thumb" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate text-[15px] font-extrabold" style={{ color: "var(--color-text-primary)" }}>

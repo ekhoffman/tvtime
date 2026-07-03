@@ -4,84 +4,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { SectionLabel } from "@/components/ui/SectionLabel";
 import { ShowCard } from "./ShowCard";
 import { RewatchModal } from "@/components/ui/RewatchModal";
-import type { WatchListCard, WatchListSections } from "@/lib/data/types";
+import { useWatchListStore, type SectionKey } from "@/lib/state/WatchListStore";
 
-type SectionKey = keyof WatchListSections;
-
-// Marking an unwatched card watched isn't a simple relocation: it logs a history
-// entry into `watched` AND either replaces the card in place (next queued episode)
-// or removes it (queue exhausted) from its origin section.
-function advanceEpisode(sections: WatchListSections, section: SectionKey, index: number): WatchListSections {
-  const current = sections[section][index];
-  // badge (LATEST/NEW) describes the episode/season that was just current, not
-  // history - clear it so it doesn't linger on the archived Watched entry.
-  const watchedEntry: WatchListCard = { ...current, watched: true, upcomingEpisodes: [], badge: null };
-
-  const origin = sections[section];
-  let nextOrigin: WatchListCard[];
-  if (current.upcomingEpisodes.length > 0) {
-    const [next, ...rest] = current.upcomingEpisodes;
-    const replacement: WatchListCard = {
-      show: current.show,
-      episode: next,
-      watched: false,
-      watchCount: 1,
-      upcomingEpisodes: rest,
-      badge: null,
-    };
-    nextOrigin = origin.map((c, i) => (i === index ? replacement : c));
-  } else {
-    nextOrigin = origin.filter((_, i) => i !== index);
-  }
-
-  // Appended (not prepended): the newest watch sits at the bottom of Watched,
-  // closest to Watch Next, rather than at the top.
-  return { ...sections, [section]: nextOrigin, watched: [...sections.watched, watchedEntry] };
-}
-
-const LIVE_SECTIONS: SectionKey[] = ["watchNext", "watchLater", "notStarted"];
-
-// The inverse of advanceEpisode: unwatching a history entry either rewinds an
-// already-live card for that show (putting its current episode back at the
-// front of the queue and surfacing the unwatched one), or - if no live card
-// exists for that show right now - restores it directly as a new one.
-function unwatchEpisode(sections: WatchListSections, watchedIndex: number): WatchListSections {
-  const entry = sections.watched[watchedIndex];
-  const nextWatched = sections.watched.filter((_, i) => i !== watchedIndex);
-
-  for (const key of LIVE_SECTIONS) {
-    const idx = sections[key].findIndex((c) => c.show.id === entry.show.id);
-    if (idx === -1) continue;
-    const existing = sections[key][idx];
-    const rewound: WatchListCard = {
-      ...existing,
-      episode: entry.episode,
-      upcomingEpisodes: [existing.episode, ...existing.upcomingEpisodes],
-      watched: false,
-      watchCount: 1,
-      badge: null,
-    };
-    const nextList = sections[key].map((c, i) => (i === idx ? rewound : c));
-    return { ...sections, watched: nextWatched, [key]: nextList };
-  }
-
-  // No live card for this show anywhere - simplification: always restore into
-  // Watch Next (Watch List vs. Watch Later placement is a recency-window rule
-  // that depends on real watch history/dates, not available in local mock state).
-  const restored: WatchListCard = {
-    show: entry.show,
-    episode: entry.episode,
-    watched: false,
-    watchCount: 1,
-    upcomingEpisodes: [],
-    badge: null,
-  };
-  return { ...sections, watched: nextWatched, watchNext: [restored, ...sections.watchNext] };
-}
-
-export function WatchListView({ initial }: { initial: WatchListSections }) {
-  const [sections, setSections] = useState(initial);
-  const [rewatchTarget, setRewatchTarget] = useState<{ section: SectionKey; index: number } | null>(null);
+export function WatchListView() {
+  const store = useWatchListStore();
+  const { sections } = store;
+  const [rewatchTarget, setRewatchTarget] = useState<number | null>(null);
   const watchNextRef = useRef<HTMLDivElement>(null);
   // Set right before an action that changes the Watched section's card count
   // (which shifts everything below it, since Watched renders above Watch Next).
@@ -116,28 +44,23 @@ export function WatchListView({ initial }: { initial: WatchListSections }) {
     const card = sections[section][index];
     if (!card.watched) {
       captureScrollAnchor();
-      setSections((prev) => advanceEpisode(prev, section, index));
+      store.markWatched(section, index);
     } else {
-      setRewatchTarget({ section, index });
+      const watchedIndex = store.findWatchedIndex(card.episode.id);
+      if (watchedIndex !== null) setRewatchTarget(watchedIndex);
     }
   }
 
   function handleRewatched() {
-    if (!rewatchTarget) return;
-    setSections((prev) => {
-      const card = prev[rewatchTarget.section][rewatchTarget.index];
-      const updated = { ...card, watchCount: card.watchCount + 1 };
-      const list = [...prev[rewatchTarget.section]];
-      list[rewatchTarget.index] = updated;
-      return { ...prev, [rewatchTarget.section]: list };
-    });
+    if (rewatchTarget === null) return;
+    store.incrementRewatch(rewatchTarget);
     setRewatchTarget(null);
   }
 
   function handleMarkUnwatched() {
-    if (!rewatchTarget) return;
+    if (rewatchTarget === null) return;
     captureScrollAnchor();
-    setSections((prev) => unwatchEpisode(prev, rewatchTarget.index));
+    store.markUnwatched(rewatchTarget);
     setRewatchTarget(null);
   }
 

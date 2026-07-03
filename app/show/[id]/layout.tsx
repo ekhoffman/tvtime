@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { ShowHeader } from "@/components/show-detail/ShowHeader";
-import { getShowDetail } from "@/lib/data/shows";
+import { getSeasons, getShowDetail } from "@/lib/data/shows";
 
 export default async function ShowLayout({
   children,
@@ -10,12 +10,13 @@ export default async function ShowLayout({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const show = await getShowDetail(Number(id));
+  const showId = Number(id);
+  const [show, seasons] = await Promise.all([getShowDetail(showId), getSeasons(showId)]);
   if (!show) notFound();
 
   return (
-    <div className="h-full overflow-y-auto">
-      <ShowHeader show={show} />
+    <div>
+      <ShowHeader show={show} seasons={seasons} />
       {children}
     </div>
   );

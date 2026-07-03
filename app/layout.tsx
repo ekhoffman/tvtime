@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { Figtree, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/lib/theme/ThemeProvider";
 import { themeInitScript } from "@/lib/theme/theme-script";
+import { WatchListStoreProvider } from "@/lib/state/WatchListStore";
+import { getWatchListSections } from "@/lib/data/watch-list";
+import { DEV_USER_ID } from "@/lib/data/dev-user";
 import "./globals.css";
 
 const figtree = Figtree({
@@ -21,13 +24,19 @@ export const metadata: Metadata = {
   description: "Personal TV show tracker",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
   modal,
 }: Readonly<{
   children: React.ReactNode;
   modal: React.ReactNode;
 }>) {
+  // Fetched once here (not per-page) so the Watch List page and the Episode
+  // Sheet - mounted simultaneously, since the sheet is a modal over the still-
+  // mounted Watch List - share one live copy of this data instead of each
+  // holding its own disconnected snapshot.
+  const watchListSections = await getWatchListSections(DEV_USER_ID);
+
   return (
     <html lang="en" className={`${figtree.variable} ${jetBrainsMono.variable} h-full antialiased`}>
       <head>
@@ -36,8 +45,10 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col font-sans" suppressHydrationWarning>
         <ThemeProvider>
-          {children}
-          {modal}
+          <WatchListStoreProvider initial={watchListSections}>
+            {children}
+            {modal}
+          </WatchListStoreProvider>
         </ThemeProvider>
       </body>
     </html>

@@ -5,14 +5,10 @@ import { createPortal } from "react-dom";
 export function OverflowMenu({
   open,
   onClose,
-  tracked,
-  onToggleTracked,
   onRemove,
 }: {
   open: boolean;
   onClose: () => void;
-  tracked: boolean;
-  onToggleTracked: () => void;
   onRemove: () => void;
 }) {
   if (!open) return null;
@@ -28,14 +24,6 @@ export function OverflowMenu({
       />
       <div className="relative flex flex-col gap-2">
         <div className="overflow-hidden rounded-card" style={{ background: "var(--color-card)" }}>
-          <button
-            type="button"
-            onClick={onToggleTracked}
-            className="w-full border-b py-4 text-center text-[15px] font-bold"
-            style={{ color: "var(--color-accent)", borderColor: "var(--color-divider)" }}
-          >
-            {tracked ? "Stop Watching" : "Add to My Shows"}
-          </button>
           <button
             type="button"
             onClick={onRemove}

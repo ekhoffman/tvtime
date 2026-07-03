@@ -77,7 +77,8 @@ function minimalShow(
   seasonNumber: number,
   episodeNumber: number,
   episodeId: number,
-  episodeName: string
+  episodeName: string,
+  isTracked: boolean = true
 ): ShowRecord {
   return {
     show: {
@@ -92,7 +93,7 @@ function minimalShow(
       summary: "Full synopsis pending TVMaze sync.",
       runtimeMinutes: 45,
       airTime: "9:00 PM",
-      watchStatus: "Watching",
+      watchStatus: isTracked ? "Watching" : "Not Watching",
       progressPercent: 0,
     },
     cast: [],
@@ -122,6 +123,11 @@ const RECORDS: Record<number, ShowRecord> = {
   9: minimalShow(9, "Ted Lasso", "Apple TV+", "2020", ["Comedy", "Drama"], 3, 10, 109, "So Long, Farewell"),
   10: minimalShow(10, "Andor", "Disney+", "2022", ["Sci-Fi", "Drama"], 1, 1, 110, "Kassa"),
   11: minimalShow(11, "Shrinking", "Apple TV+", "2023", ["Comedy", "Drama"], 1, 1, 111, "Legs"),
+  // Untracked shows - reachable only via Search, not part of the Watch List yet.
+  12: minimalShow(12, "The Last of Us", "HBO Max", "2023", ["Drama", "Thriller"], 1, 1, 1201, "When You're Lost in the Darkness", false),
+  13: minimalShow(13, "The Great British Bake Off", "Channel 4", "2010", ["Reality"], 1, 1, 1301, "Cake Week", false),
+  14: minimalShow(14, "Succession", "HBO Max", "2018", ["Drama"], 1, 1, 1401, "Celebration", false),
+  15: minimalShow(15, "The White Lotus", "HBO Max", "2021", ["Drama", "Comedy"], 1, 1, 1501, "Arrivals", false),
 };
 
 export async function getShowMock(id: number): Promise<Show | null> {

@@ -1,0 +1,353 @@
+"use client";
+
+import { createContext, useContext, useState } from "react";
+import type { Episode, EpisodeWithWatchState, Season, WatchListCard, WatchListSections } from "@/lib/data/types";
+
+export type SectionKey = keyof WatchListSections;
+
+const LIVE_SECTIONS: SectionKey[] = ["watchNext", "watchLater", "notStarted"];
+
+// <0 if `a` airs before `b`, >0 if after, 0 if equal.
+function compareEpisodeOrder(a: Episode, b: Episode): number {
+  return a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber;
+}
+
+// Marking an unwatched card watched isn't a simple relocation: it logs a history
+// entry into `watched` AND either replaces the card in place (next queued episode)
+// or removes it (queue exhausted) from its origin section.
+function advanceEpisode(sections: WatchListSections, section: SectionKey, index: number): WatchListSections {
+  const current = sections[section][index];
+  // badge (LATEST/NEW) describes the episode/season that was just current, not
+  // history - clear it so it doesn't linger on the archived Watched entry.
+  const watchedEntry: WatchListCard = { ...current, watched: true, upcomingEpisodes: [], badge: null };
+
+  const origin = sections[section];
+  let nextOrigin: WatchListCard[];
+  if (current.upcomingEpisodes.length > 0) {
+    const [next, ...rest] = current.upcomingEpisodes;
+    const replacement: WatchListCard = {
+      show: current.show,
+      episode: next,
+      watched: false,
+      watchCount: 1,
+      upcomingEpisodes: rest,
+      badge: null,
+    };
+    nextOrigin = origin.map((c, i) => (i === index ? replacement : c));
+  } else {
+    nextOrigin = origin.filter((_, i) => i !== index);
+  }
+
+  // Appended (not prepended): the newest watch sits at the bottom of Watched,
+  // closest to Watch Next, rather than at the top.
+  return { ...sections, [section]: nextOrigin, watched: [...sections.watched, watchedEntry] };
+}
+
+// The inverse of advanceEpisode: unwatching a history entry either rewinds an
+// already-live card for that show (putting its current episode back at the
+// front of the queue and surfacing the unwatched one), or - if no live card
+// exists for that show right now - restores it directly as a new one.
+//
+// One wrinkle: the entry being unwatched isn't always the episode that was
+// the card's current/frontier one when it was watched - markQueuedWatched lets
+// an episode further ahead in the queue be watched out of order without
+// disturbing the frontier. So this has to check which case it's undoing:
+// if the entry airs *after* the live card's current episode, it was watched
+// out of order and just needs to go back into the queue (sorted back into
+// place); only if it airs *before* (i.e. it truly was the frontier) does the
+// current episode get pushed back into the queue and replaced by the entry.
+function unwatchEpisode(sections: WatchListSections, watchedIndex: number): WatchListSections {
+  const entry = sections.watched[watchedIndex];
+  const nextWatched = sections.watched.filter((_, i) => i !== watchedIndex);
+
+  for (const key of LIVE_SECTIONS) {
+    const idx = sections[key].findIndex((c) => c.show.id === entry.show.id);
+    if (idx === -1) continue;
+    const existing = sections[key][idx];
+
+    if (compareEpisodeOrder(entry.episode, existing.episode) > 0) {
+      // Watched out of order, ahead of the still-unwatched frontier - put it
+      // back in the queue in chronological order; the current episode is
+      // untouched since it was never the one that got watched.
+      const requeued = [...existing.upcomingEpisodes, entry.episode].sort(compareEpisodeOrder);
+      const updated: WatchListCard = { ...existing, upcomingEpisodes: requeued };
+      const nextList = sections[key].map((c, i) => (i === idx ? updated : c));
+      return { ...sections, watched: nextWatched, [key]: nextList };
+    }
+
+    const rewound: WatchListCard = {
+      ...existing,
+      episode: entry.episode,
+      upcomingEpisodes: [existing.episode, ...existing.upcomingEpisodes],
+      watched: false,
+      watchCount: 1,
+      badge: null,
+    };
+    const nextList = sections[key].map((c, i) => (i === idx ? rewound : c));
+    return { ...sections, watched: nextWatched, [key]: nextList };
+  }
+
+  // No live card for this show anywhere - simplification: always restore into
+  // Watch Next (Watch List vs. Watch Later placement is a recency-window rule
+  // that depends on real watch history/dates, not available in local mock state).
+  const restored: WatchListCard = {
+    show: entry.show,
+    episode: entry.episode,
+    watched: false,
+    watchCount: 1,
+    upcomingEpisodes: [],
+    badge: null,
+  };
+  return { ...sections, watched: nextWatched, watchNext: [restored, ...sections.watchNext] };
+}
+
+type QueuedLocation = { section: SectionKey; cardIndex: number; queueIndex: number };
+
+// Watching an episode that's queued behind a card's current one (e.g. browsing
+// ahead via swipe/arrow before watching what's actually current) doesn't
+// replace the visible episode - it just logs that one episode as watched and
+// shrinks the card's own queue/badge count by one.
+function markQueuedEpisodeWatched(sections: WatchListSections, location: QueuedLocation): WatchListSections {
+  const { section, cardIndex, queueIndex } = location;
+  const card = sections[section][cardIndex];
+  const queuedEpisode = card.upcomingEpisodes[queueIndex];
+  const watchedEntry: WatchListCard = {
+    show: card.show,
+    episode: queuedEpisode,
+    watched: true,
+    watchCount: 1,
+    upcomingEpisodes: [],
+    badge: null,
+  };
+  const updatedCard: WatchListCard = {
+    ...card,
+    upcomingEpisodes: card.upcomingEpisodes.filter((_, i) => i !== queueIndex),
+  };
+  const nextOrigin = sections[section].map((c, i) => (i === cardIndex ? updatedCard : c));
+  return { ...sections, [section]: nextOrigin, watched: [...sections.watched, watchedEntry] };
+}
+
+// Bulk season mark: archives the live card's current episode (if it's part of
+// this season) plus every queued episode that's also part of this season, in
+// order, stopping once the queue runs into an episode outside the season (or
+// empties). One atomic pass, unlike calling markWatched/markQueuedWatched
+// in a loop from a component - those read `sections` from a stale closure
+// across repeated calls in the same tick and wouldn't compose correctly.
+function markSeasonWatchedInSections(
+  sections: WatchListSections,
+  showId: number,
+  episodeIds: Set<number>
+): WatchListSections {
+  for (const key of LIVE_SECTIONS) {
+    const idx = sections[key].findIndex((c) => c.show.id === showId);
+    if (idx === -1) continue;
+    const card = sections[key][idx];
+    if (!episodeIds.has(card.episode.id)) return sections; // current episode isn't in this season
+
+    const watchedEntries: WatchListCard[] = [{ ...card, watched: true, upcomingEpisodes: [], badge: null }];
+    let remainingQueue = card.upcomingEpisodes;
+    while (remainingQueue.length > 0 && episodeIds.has(remainingQueue[0].id)) {
+      const [next, ...rest] = remainingQueue;
+      watchedEntries.push({ show: card.show, episode: next, watched: true, watchCount: 1, upcomingEpisodes: [], badge: null });
+      remainingQueue = rest;
+    }
+
+    const nextList =
+      remainingQueue.length > 0
+        ? sections[key].map((c, i) =>
+            i === idx
+              ? {
+                  show: card.show,
+                  episode: remainingQueue[0],
+                  watched: false,
+                  watchCount: 1,
+                  upcomingEpisodes: remainingQueue.slice(1),
+                  badge: null,
+                }
+              : c
+          )
+        : sections[key].filter((_, i) => i !== idx);
+
+    return { ...sections, [key]: nextList, watched: [...sections.watched, ...watchedEntries] };
+  }
+  return sections;
+}
+
+// Inverse: pulls every Watched entry for this show whose episode is part of
+// this season back out, merging them into whichever live card exists for the
+// show (sorted back into chronological order in its queue), or restoring a
+// fresh card if none exists.
+function unwatchSeasonInSections(
+  sections: WatchListSections,
+  showId: number,
+  episodeIds: Set<number>
+): WatchListSections {
+  const toRestore = sections.watched.filter((c) => c.show.id === showId && episodeIds.has(c.episode.id));
+  if (toRestore.length === 0) return sections;
+
+  const nextWatched = sections.watched.filter((c) => !(c.show.id === showId && episodeIds.has(c.episode.id)));
+  const episodesToRequeue = toRestore.map((c) => c.episode).sort(compareEpisodeOrder);
+
+  for (const key of LIVE_SECTIONS) {
+    const idx = sections[key].findIndex((c) => c.show.id === showId);
+    if (idx === -1) continue;
+    const existing = sections[key][idx];
+    const merged = [...episodesToRequeue, ...existing.upcomingEpisodes].sort(compareEpisodeOrder);
+    const updated: WatchListCard = { ...existing, upcomingEpisodes: merged };
+    const nextList = sections[key].map((c, i) => (i === idx ? updated : c));
+    return { ...sections, watched: nextWatched, [key]: nextList };
+  }
+
+  const [first, ...rest] = episodesToRequeue;
+  const restored: WatchListCard = {
+    show: toRestore[0].show,
+    episode: first,
+    watched: false,
+    watchCount: 1,
+    upcomingEpisodes: rest,
+    badge: null,
+  };
+  return { ...sections, watched: nextWatched, watchNext: [restored, ...sections.watchNext] };
+}
+
+export type WatchListStoreValue = {
+  sections: WatchListSections;
+  /** Where an unwatched card for this episode currently lives, if any. */
+  findLiveCard: (episodeId: number) => { section: SectionKey; index: number } | null;
+  /** Index into `sections.watched` for this episode, if it's already watched. */
+  findWatchedIndex: (episodeId: number) => number | null;
+  /** Where this episode sits inside some card's upcoming queue (not the card's
+   *  current visible episode), if anywhere. */
+  findQueuedEpisode: (episodeId: number) => QueuedLocation | null;
+  /** Whether this show appears anywhere in the Watch List (live or watched) -
+   *  i.e. is tracked, regardless of whether any episode has been watched yet. */
+  isShowTracked: (showId: number) => boolean;
+  /** Marks the card watched; returns the id of the episode that becomes the
+   *  new current one for that show (if the queue had more), or null. */
+  markWatched: (section: SectionKey, index: number) => number | null;
+  markQueuedWatched: (location: QueuedLocation) => void;
+  incrementRewatch: (watchedIndex: number) => void;
+  markUnwatched: (watchedIndex: number) => void;
+  /** Bulk season actions - a no-op for episodes of this show/season the store
+   *  doesn't know about (nothing to reconcile there). */
+  markSeasonWatched: (showId: number, episodeIds: Set<number>) => void;
+  unwatchSeason: (showId: number, episodeIds: Set<number>) => void;
+};
+
+// Some episodes (e.g. a show's current Watch List card, or one queued behind
+// it) are also tracked by this store - the store is the source of truth for
+// those specific episodes' watched status, since the Episode Sheet mutates it
+// directly. Episodes outside the store's knowledge (e.g. an older, already-
+// fully-watched season with no live Watch List card) fall back to whatever
+// static/local watched flag the caller already has for it.
+export function resolveEpisodeWatched(episode: EpisodeWithWatchState, store: WatchListStoreValue): boolean {
+  if (store.findWatchedIndex(episode.id) !== null) return true;
+  if (store.findLiveCard(episode.id) !== null || store.findQueuedEpisode(episode.id) !== null) return false;
+  return episode.watched;
+}
+
+export function resolveSeason(season: Season, store: WatchListStoreValue): Season {
+  if (season.episodes.length === 0) return season;
+  const episodes = season.episodes.map((e) => ({ ...e, watched: resolveEpisodeWatched(e, store) }));
+  const watchedCount = episodes.filter((e) => e.watched).length;
+  return { ...season, episodes, watchedCount };
+}
+
+const WatchListStoreContext = createContext<WatchListStoreValue | null>(null);
+
+// Single shared source of truth for Watch List state so the Watch List page
+// and the Episode Sheet (mounted simultaneously - the sheet is a modal over
+// the still-mounted Watch List) read and mutate the same data instead of each
+// keeping its own disconnected local state.
+export function WatchListStoreProvider({
+  initial,
+  children,
+}: {
+  initial: WatchListSections;
+  children: React.ReactNode;
+}) {
+  const [sections, setSections] = useState(initial);
+
+  function findLiveCard(episodeId: number): { section: SectionKey; index: number } | null {
+    for (const key of LIVE_SECTIONS) {
+      const index = sections[key].findIndex((c) => c.episode.id === episodeId);
+      if (index !== -1) return { section: key, index };
+    }
+    return null;
+  }
+
+  function findWatchedIndex(episodeId: number): number | null {
+    const index = sections.watched.findIndex((c) => c.episode.id === episodeId);
+    return index === -1 ? null : index;
+  }
+
+  function findQueuedEpisode(episodeId: number): QueuedLocation | null {
+    for (const key of LIVE_SECTIONS) {
+      for (let cardIndex = 0; cardIndex < sections[key].length; cardIndex++) {
+        const queueIndex = sections[key][cardIndex].upcomingEpisodes.findIndex((e) => e.id === episodeId);
+        if (queueIndex !== -1) return { section: key, cardIndex, queueIndex };
+      }
+    }
+    return null;
+  }
+
+  function isShowTracked(showId: number): boolean {
+    const allSections: SectionKey[] = [...LIVE_SECTIONS, "watched"];
+    return allSections.some((key) => sections[key].some((c) => c.show.id === showId));
+  }
+
+  function markWatched(section: SectionKey, index: number): number | null {
+    const current = sections[section][index];
+    const nextEpisodeId = current.upcomingEpisodes.length > 0 ? current.upcomingEpisodes[0].id : null;
+    setSections((prev) => advanceEpisode(prev, section, index));
+    return nextEpisodeId;
+  }
+
+  function markQueuedWatched(location: QueuedLocation) {
+    setSections((prev) => markQueuedEpisodeWatched(prev, location));
+  }
+
+  function incrementRewatch(watchedIndex: number) {
+    setSections((prev) => {
+      const card = prev.watched[watchedIndex];
+      const updated = { ...card, watchCount: card.watchCount + 1 };
+      const list = [...prev.watched];
+      list[watchedIndex] = updated;
+      return { ...prev, watched: list };
+    });
+  }
+
+  function markUnwatched(watchedIndex: number) {
+    setSections((prev) => unwatchEpisode(prev, watchedIndex));
+  }
+
+  function markSeasonWatched(showId: number, episodeIds: Set<number>) {
+    setSections((prev) => markSeasonWatchedInSections(prev, showId, episodeIds));
+  }
+
+  function unwatchSeason(showId: number, episodeIds: Set<number>) {
+    setSections((prev) => unwatchSeasonInSections(prev, showId, episodeIds));
+  }
+
+  const value: WatchListStoreValue = {
+    sections,
+    findLiveCard,
+    findWatchedIndex,
+    findQueuedEpisode,
+    isShowTracked,
+    markWatched,
+    markQueuedWatched,
+    incrementRewatch,
+    markUnwatched,
+    markSeasonWatched,
+    unwatchSeason,
+  };
+
+  return <WatchListStoreContext.Provider value={value}>{children}</WatchListStoreContext.Provider>;
+}
+
+export function useWatchListStore() {
+  const ctx = useContext(WatchListStoreContext);
+  if (!ctx) throw new Error("useWatchListStore must be used within a WatchListStoreProvider");
+  return ctx;
+}

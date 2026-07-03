@@ -1,10 +1,11 @@
 "use client";
 
-type CheckmarkSize = 26 | 30 | 36 | 42;
+type CheckmarkSize = 26 | 30 | 34 | 36 | 42;
 
 const STROKE_BY_SIZE: Record<CheckmarkSize, number> = {
   26: 2.4,
   30: 2.2,
+  34: 2.2,
   36: 2.2,
   42: 2.4,
 };
