@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { RewatchModal } from "@/components/ui/RewatchModal";
-import { SectionLabel } from "@/components/ui/SectionLabel";
 import { SeasonRow } from "./SeasonRow";
 import { resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
 import type { Season } from "@/lib/data/types";
@@ -136,7 +135,6 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
 
   return (
     <div className="px-5 pb-10">
-      <SectionLabel>All Episodes</SectionLabel>
       <div>
         {resolvedSeasons.map((season, i) => (
           <SeasonRow

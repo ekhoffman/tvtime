@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { useUser } from "@/lib/state/UserProvider";
 
 export function TabsChrome() {
   const pathname = usePathname();
   const router = useRouter();
+  const { email } = useUser();
   const active = pathname === "/search" ? "search" : "watch-list";
   const title = active === "search" ? "Search" : "Watch List";
 
@@ -16,13 +19,10 @@ export function TabsChrome() {
         <h1 className="text-3xl font-black" style={{ color: "var(--color-text-primary)" }}>
           {title}
         </h1>
-        <Link
-          href="/settings"
-          aria-label="Settings"
-          className="flex h-[34px] w-[34px] items-center justify-center rounded-full text-sm font-bold text-white"
-          style={{ background: "var(--color-accent)" }}
-        >
-          M
+        <Link href="/settings" aria-label="Settings">
+          <CircleIconButton background="var(--color-accent)" shadow={false}>
+            <span className="text-sm font-bold text-white">{email.charAt(0).toUpperCase()}</span>
+          </CircleIconButton>
         </Link>
       </div>
       <div className="mt-3.5">

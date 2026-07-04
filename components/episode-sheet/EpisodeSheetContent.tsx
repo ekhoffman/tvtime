@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Badge } from "@/components/ui/Badge";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { PosterPlaceholder } from "@/components/ui/PosterPlaceholder";
 import { RewatchModal } from "@/components/ui/RewatchModal";
+import { ShowBadge } from "@/components/ui/ShowBadge";
 import { DotsCarousel } from "./DotsCarousel";
 import { episodeCode } from "@/lib/mock/format";
 import { getAdjacentEpisodeIds } from "@/lib/data/episodes";
@@ -140,14 +139,12 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
           </button>
         )}
         <div className="absolute inset-x-5 bottom-4 flex flex-col gap-2">
-          <Link
+          <ShowBadge
+            showId={episode.showId}
+            name={episode.showName}
             href={store.isShowTracked(episode.showId) ? `/show/${episode.showId}/episodes` : `/show/${episode.showId}`}
-            className="w-fit"
-          >
-            <Badge variant="glass" className="whitespace-nowrap">
-              {episode.showName}
-            </Badge>
-          </Link>
+            className="w-fit whitespace-nowrap"
+          />
           <span className="font-mono text-[13px] text-white/85">
             {episodeCode(episode.seasonNumber, episode.episodeNumber)}
           </span>

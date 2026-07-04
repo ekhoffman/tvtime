@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { EditableEmailRow } from "@/components/settings/EditableEmailRow";
 import { SettingsGroup } from "@/components/settings/SettingsGroup";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import { useTheme } from "@/lib/theme/ThemeProvider";
-
-const ACCOUNT_EMAIL = "you@example.com";
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -14,22 +14,19 @@ export default function SettingsPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="flex items-center gap-3 px-5 pb-2 pt-6">
-        <Link
-          href="/"
-          aria-label="Back"
-          className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full"
-          style={{ background: "var(--color-pill)" }}
-        >
-          <svg width="9" height="15" viewBox="0 0 9 15">
-            <path
-              d="M8 1L1 7.5L8 14"
-              stroke="var(--color-text-secondary)"
-              strokeWidth="2"
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+        <Link href="/" aria-label="Back">
+          <CircleIconButton background="var(--color-pill)" shadow={false}>
+            <svg width="9" height="15" viewBox="0 0 9 15">
+              <path
+                d="M8 1L1 7.5L8 14"
+                stroke="var(--color-text-secondary)"
+                strokeWidth="2"
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </CircleIconButton>
         </Link>
         <h1 className="text-2xl font-black" style={{ color: "var(--color-text-primary)" }}>
           Settings
@@ -38,7 +35,7 @@ export default function SettingsPage() {
 
       <div className="px-5 pb-10 pt-2">
         <SettingsGroup label="Account">
-          <SettingsRow label="Email" value={ACCOUNT_EMAIL} />
+          <EditableEmailRow />
           <SettingsRow label="Change Password" chevron />
           <SettingsRow label="Sign Out" destructive isLast />
         </SettingsGroup>

@@ -1,5 +1,6 @@
 import type { CastMember, EpisodeWithWatchState, Season, Show } from "@/lib/data/types";
 import { hacksSeason4Episodes as hacksSeason4EpisodeData } from "./episodes.mock";
+import { getCatalogEntry } from "@/lib/mock/show-catalog.mock";
 
 type ShowRecord = {
   show: Show;
@@ -37,12 +38,14 @@ const hacksSeason4Episodes: EpisodeWithWatchState[] = hacksSeason4EpisodeData.ma
   watchCount: 1,
 }));
 
+const hacksCatalog = getCatalogEntry(6);
+
 const HACKS: ShowRecord = {
   show: {
-    id: 6,
-    name: "Hacks",
-    network: "HBO Max",
-    year: "2021",
+    id: hacksCatalog.id,
+    name: hacksCatalog.name,
+    network: hacksCatalog.network,
+    year: hacksCatalog.year,
     status: "Running",
     premiered: "2021-05-13",
     seasonsCount: 4,
@@ -51,7 +54,7 @@ const HACKS: ShowRecord = {
       "A dark comedy about the relationship between a legendary but insult-comic Vegas headliner and the outcast Gen-Z writer hired to punch up her material.",
     runtimeMinutes: 51,
     airTime: "12:00 AM",
-    watchStatus: "Watching",
+    watchStatus: hacksCatalog.tracked ? "Watching" : "Not Watching",
     progressPercent: 71,
   },
   cast: [
@@ -68,18 +71,18 @@ const HACKS: ShowRecord = {
   ],
 };
 
+// Identity fields (id/name/network/year/tracked) come from the shared show
+// catalog (single source of truth); only the season/episode/genre shape
+// specific to this mock detail view is passed in directly.
 function minimalShow(
-  id: number,
-  name: string,
-  network: string,
-  year: string,
+  catalogId: number,
   genres: string[],
   seasonNumber: number,
   episodeNumber: number,
   episodeId: number,
-  episodeName: string,
-  isTracked: boolean = true
+  episodeName: string
 ): ShowRecord {
+  const { id, name, network, year, tracked } = getCatalogEntry(catalogId);
   return {
     show: {
       id,
@@ -93,7 +96,7 @@ function minimalShow(
       summary: "Full synopsis pending TVMaze sync.",
       runtimeMinutes: 45,
       airTime: "9:00 PM",
-      watchStatus: isTracked ? "Watching" : "Not Watching",
+      watchStatus: tracked ? "Watching" : "Not Watching",
       progressPercent: 0,
     },
     cast: [],
@@ -112,22 +115,22 @@ function minimalShow(
 }
 
 const RECORDS: Record<number, ShowRecord> = {
-  1: minimalShow(1, "Fleabag", "Amazon Prime", "2016", ["Comedy", "Drama"], 2, 1, 101, "Episode 1"),
-  2: minimalShow(2, "The Bear", "FX", "2022", ["Comedy", "Drama"], 3, 8, 102, "Ice Chips"),
-  3: minimalShow(3, "Severance", "Apple TV+", "2022", ["Drama", "Sci-Fi"], 2, 9, 103, "Chikhai Bardo"),
-  4: minimalShow(4, "The Pitt", "HBO Max", "2025", ["Drama"], 1, 13, 104, "6:00 P.M."),
-  5: minimalShow(5, "Slow Horses", "Apple TV+", "2022", ["Drama", "Thriller"], 4, 3, 105, "Hard Ball"),
+  1: minimalShow(1, ["Comedy", "Drama"], 2, 1, 101, "Episode 1"),
+  2: minimalShow(2, ["Comedy", "Drama"], 3, 8, 102, "Ice Chips"),
+  3: minimalShow(3, ["Drama", "Sci-Fi"], 2, 9, 103, "Chikhai Bardo"),
+  4: minimalShow(4, ["Drama"], 1, 13, 104, "6:00 P.M."),
+  5: minimalShow(5, ["Drama", "Thriller"], 4, 3, 105, "Hard Ball"),
   6: HACKS,
-  7: minimalShow(7, "The Diplomat", "Netflix", "2023", ["Drama", "Thriller"], 3, 1, 107, "Warlike State"),
-  8: minimalShow(8, "Fargo", "FX", "2014", ["Crime", "Drama"], 5, 4, 108, "The Tragedy of the Commons"),
-  9: minimalShow(9, "Ted Lasso", "Apple TV+", "2020", ["Comedy", "Drama"], 3, 10, 109, "So Long, Farewell"),
-  10: minimalShow(10, "Andor", "Disney+", "2022", ["Sci-Fi", "Drama"], 1, 1, 110, "Kassa"),
-  11: minimalShow(11, "Shrinking", "Apple TV+", "2023", ["Comedy", "Drama"], 1, 1, 111, "Legs"),
+  7: minimalShow(7, ["Drama", "Thriller"], 3, 1, 107, "Warlike State"),
+  8: minimalShow(8, ["Crime", "Drama"], 5, 4, 108, "The Tragedy of the Commons"),
+  9: minimalShow(9, ["Comedy", "Drama"], 3, 10, 109, "So Long, Farewell"),
+  10: minimalShow(10, ["Sci-Fi", "Drama"], 1, 1, 110, "Kassa"),
+  11: minimalShow(11, ["Comedy", "Drama"], 1, 1, 111, "Legs"),
   // Untracked shows - reachable only via Search, not part of the Watch List yet.
-  12: minimalShow(12, "The Last of Us", "HBO Max", "2023", ["Drama", "Thriller"], 1, 1, 1201, "When You're Lost in the Darkness", false),
-  13: minimalShow(13, "The Great British Bake Off", "Channel 4", "2010", ["Reality"], 1, 1, 1301, "Cake Week", false),
-  14: minimalShow(14, "Succession", "HBO Max", "2018", ["Drama"], 1, 1, 1401, "Celebration", false),
-  15: minimalShow(15, "The White Lotus", "HBO Max", "2021", ["Drama", "Comedy"], 1, 1, 1501, "Arrivals", false),
+  12: minimalShow(12, ["Drama", "Thriller"], 1, 1, 1201, "When You're Lost in the Darkness"),
+  13: minimalShow(13, ["Reality"], 1, 1, 1301, "Cake Week"),
+  14: minimalShow(14, ["Drama"], 1, 1, 1401, "Celebration"),
+  15: minimalShow(15, ["Drama", "Comedy"], 1, 1, 1501, "Arrivals"),
 };
 
 export async function getShowMock(id: number): Promise<Show | null> {

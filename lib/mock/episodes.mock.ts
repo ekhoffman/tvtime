@@ -7,6 +7,11 @@ const HACKS_SEASON_4_NAMES: [id: number, name: string][] = [
   [1064, "The Roast"],
   [1065, "Bulletproof"],
   [1066, "Original Content"],
+  [1067, "Contract Renewal"],
+  [1068, "The Vegas Residency"],
+  [1069, "Green Room"],
+  [1070, "Nothing to Lose"],
+  [1071, "The Finale"],
 ];
 
 // Shared source of truth for Hacks S4 - also consumed by the Watch List mock

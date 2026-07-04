@@ -2,78 +2,50 @@
 
 /*
  * Theme tokens per design/README.md.
- * Default (no data-theme attr) follows system preference via the media query below.
- * [data-theme="light"|"dark"] force an explicit override regardless of system.
+ * Default (no data-theme attr) follows system preference; `light-dark()` +
+ * `color-scheme` resolve each token to the right value in one declaration
+ * instead of needing separate media-query and [data-theme] blocks that have
+ * to be hand-kept in sync (a real bug earlier - the dark chip-badge color
+ * drifted out of sync with its light counterpart). [data-theme="light"|"dark"]
+ * force an explicit override regardless of system by setting `color-scheme`.
  */
 :root {
-  --color-bg: #f7f4fb;
-  --color-card: #ffffff;
-  --color-text-primary: #2b2545;
-  --color-text-secondary: #8d84a8;
-  --color-accent: #6a4fd1;
-  --color-accent-soft: rgba(106, 79, 209, 0.14);
-  --color-pill: #ece6f9;
-  --color-chip-bg: #ece6f9;
-  --color-chip-text: #5d4699;
-  --color-divider: rgba(43, 37, 69, 0.16);
-  --color-stripe-1: #dccdf7;
-  --color-stripe-2: #cebbf3;
+  color-scheme: light dark;
+  --color-bg: light-dark(#f7f4fb, #12141c);
+  --color-card: light-dark(#ffffff, #1c2130);
+  --color-text-primary: light-dark(#2b2545, #eef1f8);
+  --color-text-secondary: light-dark(#8d84a8, #8d96ad);
+  --color-accent: light-dark(#6a4fd1, #5b8cff);
+  --color-accent-soft: light-dark(rgba(106, 79, 209, 0.14), rgba(91, 140, 255, 0.18));
+  --color-pill: light-dark(#ece6f9, #262c40);
+  --color-chip-bg: light-dark(#ece6f9, #2d3d6e);
+  --color-chip-text: light-dark(#5d4699, #a8c8ff);
+  --color-divider: light-dark(rgba(43, 37, 69, 0.16), rgba(255, 255, 255, 0.16));
+  --color-stripe-1: light-dark(#dccdf7, #2a3550);
+  --color-stripe-2: light-dark(#cebbf3, #212a40);
+  /* not a color - light-dark() only resolves <color> values, so this one
+     keeps an explicit override per theme below. */
   --watched-opacity: 0.5;
 
   /* theme-independent */
   --color-neutral-check: #6b7280;
   --color-destructive: #e0663f;
-  --color-scrim: rgba(15, 15, 20, 0.55);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #12141c;
-    --color-card: #1c2130;
-    --color-text-primary: #eef1f8;
-    --color-text-secondary: #8d96ad;
-    --color-accent: #5b8cff;
-    --color-accent-soft: rgba(91, 140, 255, 0.18);
-    --color-pill: #262c40;
-    --color-chip-bg: #2d3d6e;
-    --color-chip-text: #a8c8ff;
-    --color-divider: rgba(255, 255, 255, 0.16);
-    --color-stripe-1: #2a3550;
-    --color-stripe-2: #212a40;
-    --watched-opacity: 0.45;
-  }
 }
 
 [data-theme="light"] {
-  --color-bg: #f7f4fb;
-  --color-card: #ffffff;
-  --color-text-primary: #2b2545;
-  --color-text-secondary: #8d84a8;
-  --color-accent: #6a4fd1;
-  --color-accent-soft: rgba(106, 79, 209, 0.14);
-  --color-pill: #ece6f9;
-  --color-chip-bg: #ece6f9;
-  --color-chip-text: #5d4699;
-  --color-divider: rgba(43, 37, 69, 0.16);
-  --color-stripe-1: #dccdf7;
-  --color-stripe-2: #cebbf3;
+  color-scheme: light;
   --watched-opacity: 0.5;
 }
 
 [data-theme="dark"] {
-  --color-bg: #12141c;
-  --color-card: #1c2130;
-  --color-text-primary: #eef1f8;
-  --color-text-secondary: #8d96ad;
-  --color-accent: #5b8cff;
-  --color-accent-soft: rgba(91, 140, 255, 0.18);
-  --color-pill: #262c40;
-  --color-chip-bg: #2d3d6e;
-  --color-chip-text: #a8c8ff;
-  --color-divider: rgba(255, 255, 255, 0.16);
-  --color-stripe-1: #2a3550;
-  --color-stripe-2: #212a40;
+  color-scheme: dark;
   --watched-opacity: 0.45;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --watched-opacity: 0.45;
+  }
 }
 
 @theme inline {
@@ -91,7 +63,6 @@
   --color-stripe-2: var(--color-stripe-2);
   --color-neutral-check: var(--color-neutral-check);
   --color-destructive: var(--color-destructive);
-  --color-scrim: var(--color-scrim);
 
   --font-sans: var(--font-figtree);
   --font-mono: var(--font-jetbrains-mono);

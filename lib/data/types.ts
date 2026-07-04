@@ -2,6 +2,10 @@
 // Supabase-backed implementations (lib/data/*) both return these same shapes, so
 // components never need to change when the backend swap happens.
 
+export type UserProfile = {
+  email: string;
+};
+
 export type ShowSummary = {
   id: number;
   name: string;

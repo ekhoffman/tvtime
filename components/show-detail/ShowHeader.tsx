@@ -3,14 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Badge } from "@/components/ui/Badge";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { PosterPlaceholder } from "@/components/ui/PosterPlaceholder";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { RewatchModal } from "@/components/ui/RewatchModal";
 import { OverflowMenu } from "./OverflowMenu";
-import { resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
+import { ShowStatusBadge } from "./ShowStatusBadge";
+import { ShowTabs } from "./ShowTabs";
+import { findResumePoint, resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
 import type { Season, Show } from "@/lib/data/types";
 
 // Seasons with real per-episode data resolve against the shared store (so
@@ -52,22 +53,49 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
 
   const watchedAll = isShowFullyWatched(seasons, store);
 
-  // Once the full-size header image scrolls out of view, swap to the compact
-  // sticky bar - detected via a sentinel right at the image's bottom edge
-  // rather than a scroll-position threshold, so it stays correct regardless
-  // of header height. Checking `boundingClientRect.top < 0` directly (rather
-  // than the more common `!entry.isIntersecting`) is deliberate: it's an
-  // unambiguous "scrolled above the viewport" signal, whereas isIntersecting
-  // alone doesn't distinguish that from "hasn't been scrolled to yet."
+  // Show Detail should always open at the top of its own header, regardless
+  // of how far the page we navigated from (e.g. the Watch List, which scrolls
+  // itself to the "Watch Next" section on mount) happened to be scrolled -
+  // the browser doesn't reset window scroll on this client-side navigation
+  // on its own, so without this the new page can land mid-header.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
+  // Swap to the compact bar before the hero fully clears - not once it does.
+  // The fixed back/overflow buttons above are pinned to the viewport from the
+  // very first pixel of scroll, so anything scrolling underneath them (the
+  // hero's own bottom-anchored badge, then the title text) would otherwise
+  // pass directly through that same opaque-circle zone and visibly get eaten
+  // by the buttons for the last stretch before collapse. Triggering a safety
+  // margin early means that never happens - the collapse always finishes
+  // before scrolling content could ever reach the buttons' vertical band.
+  //
+  // Uses a synchronous scroll listener (rAF-throttled) against the sentinel's
+  // measured offset rather than IntersectionObserver: the observer's callback
+  // isn't guaranteed to fire on every frame during fast/continuous scrolling,
+  // which let `collapsed` get stuck true on a fast scroll back up to the top -
+  // the bar would render inline (not actually stuck) right under the still-
+  // visible full header instead of disappearing. A direct scrollY comparison
+  // can't drift out of sync like that in either direction.
   useEffect(() => {
     const el = sentinelRef.current;
     if (!el) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => setCollapsed(entry.boundingClientRect.top < 0),
-      { threshold: 0 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
+    const FIXED_BUTTON_ZONE_CLEARANCE = 100;
+    const threshold = Math.max(0, el.offsetTop - FIXED_BUTTON_ZONE_CLEARANCE);
+    const check = () => setCollapsed(window.scrollY >= threshold);
+    check();
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        check();
+        ticking = false;
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   function handleShowCheckmark() {
@@ -86,83 +114,99 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
   }
 
   function handleToggleTracked() {
-    setTracked((t) => !t);
+    if (tracked) {
+      store.removeShowFromActive(show.id);
+      setTracked(false);
+      return;
+    }
+    const resume = findResumePoint(seasons, store);
+    if (resume) {
+      store.addShowToNotStarted(show, resume.episode, resume.upcoming);
+    }
+    setTracked(true);
   }
 
   return (
     <>
-      <div className="relative h-[220px] shrink-0">
-        <PosterPlaceholder label="SHOW BACKDROP" className="h-full w-full" />
-        <div
-          className="absolute inset-0"
-          style={{ background: "linear-gradient(to top, var(--color-bg), rgba(0,0,0,0) 45%)" }}
-        />
-        <Link href="/" aria-label="Back" className="absolute left-5 top-5">
-          <CircleIconButton size={34}>
-            <BackIcon />
-          </CircleIconButton>
-        </Link>
+      {/* Fixed (not absolute) so these stay pinned to the viewport as soon as the
+          page scrolls, independent of the collapsed bar below - "phase 1" of the
+          two-phase design, pure CSS with no JS/observer involved. At scroll
+          position 0 this renders in the same visual spot the old absolute-inside-
+          the-hero version did, so there's no visible change at initial load. */}
+      <Link href="/" aria-label="Back" className="fixed left-5 top-5 z-30">
+        <CircleIconButton size={34}>
+          <BackIcon />
+        </CircleIconButton>
+      </Link>
+      {/* Nothing to act on for a show that was never tracked - hidden until there's
+          actually something to remove. */}
+      {tracked && (
         <button
           type="button"
           aria-label="More options"
           onClick={() => setMenuOpen(true)}
-          className="absolute right-5 top-5"
+          className="fixed right-5 top-5 z-30"
         >
           <CircleIconButton size={34}>
             <OverflowIcon />
           </CircleIconButton>
         </button>
-        <button type="button" onClick={handleToggleTracked} className="absolute bottom-3.5 left-5">
-          <Badge variant="neutral" className="shadow-lg">
-            {tracked ? "Watching" : "Not Watching"}
-          </Badge>
-        </button>
-        {isEpisodesTab && (
-          <div className="absolute bottom-3.5 right-5">
-            <Checkmark filled={watchedAll} size={34} onClick={handleShowCheckmark} />
+      )}
+
+      {/* `visibility: hidden` (not `display: none`) once collapsed - this keeps the
+          block's layout space reserved, so the document doesn't suddenly get
+          shorter and jump-scroll when it disappears. Without this, the tail end
+          of this block (whatever hasn't scrolled past the fixed collapsed bar's
+          own shorter height yet) stayed visible underneath it, showing a
+          duplicate-looking second ABOUT/EPISODES row until the rest of this
+          block finished scrolling away on its own. */}
+      <div style={{ visibility: collapsed ? "hidden" : "visible" }}>
+        <div className="relative h-[220px] shrink-0">
+          <PosterPlaceholder label="SHOW BACKDROP" className="h-full w-full" />
+          <div
+            className="absolute inset-0"
+            style={{ background: "linear-gradient(to top, var(--color-bg), rgba(0,0,0,0) 45%)" }}
+          />
+          <ShowStatusBadge
+            tracked={tracked}
+            onClick={handleToggleTracked}
+            buttonClassName="absolute bottom-3.5 left-5"
+            shadow
+          />
+          {isEpisodesTab && (
+            <div className="absolute bottom-3.5 right-5">
+              <Checkmark filled={watchedAll} size={34} onClick={handleShowCheckmark} />
+            </div>
+          )}
+        </div>
+        <div ref={sentinelRef} style={{ height: 1 }} />
+
+        <div className="px-5 pt-1">
+          <h1 className="text-2xl font-black" style={{ color: "var(--color-text-primary)" }}>
+            {show.name}
+          </h1>
+          <p className="mt-1 text-[13px] font-bold" style={{ color: "var(--color-text-secondary)" }}>
+            {show.seasonsCount} season{show.seasonsCount === 1 ? "" : "s"} &middot; {show.status} &middot; {show.network}
+          </p>
+          <div className="mt-2.5">
+            <ProgressBar percent={show.progressPercent} thickness={6} />
           </div>
-        )}
-      </div>
-      <div ref={sentinelRef} style={{ height: 1 }} />
 
-      <div className="px-5 pt-1">
-        <h1 className="text-2xl font-black" style={{ color: "var(--color-text-primary)" }}>
-          {show.name}
-        </h1>
-        <p className="mt-1 text-[13px] font-bold" style={{ color: "var(--color-text-secondary)" }}>
-          {show.seasonsCount} season{show.seasonsCount === 1 ? "" : "s"} &middot; {show.status} &middot; {show.network}
-        </p>
-        <div className="mt-2.5">
-          <ProgressBar percent={show.progressPercent} thickness={6} />
-        </div>
-
-        <div className="mt-4.5 flex border-b" style={{ borderColor: "var(--color-pill)" }}>
-          <Link
-            href={`/show/${show.id}`}
-            className="flex-1 pb-2.5 text-center text-[13px] font-extrabold tracking-wide"
-            style={{
-              color: isEpisodesTab ? "var(--color-text-secondary)" : "var(--color-accent)",
-              borderBottom: isEpisodesTab ? "none" : "2.5px solid var(--color-accent)",
-            }}
-          >
-            ABOUT
-          </Link>
-          <Link
-            href={`/show/${show.id}/episodes`}
-            className="flex-1 pb-2.5 text-center text-[13px] font-extrabold tracking-wide"
-            style={{
-              color: isEpisodesTab ? "var(--color-accent)" : "var(--color-text-secondary)",
-              borderBottom: isEpisodesTab ? "2.5px solid var(--color-accent)" : "none",
-            }}
-          >
-            EPISODES
-          </Link>
+          <ShowTabs showId={show.id} isEpisodesTab={isEpisodesTab} />
         </div>
       </div>
 
-      {/* Sticky collapsed bar - always mounted so it can stick, only visible once scrolled. */}
+      {/* Fixed (not sticky) collapsed bar, mirroring the phase-1 buttons above: a
+          `position: sticky` element only visually pins once its own natural DOM
+          position has scrolled past the top, so toggling its display before that
+          point made it render inline, still lower on the page - overlapping with
+          the (still-visible) full header above it instead of replacing it. Fixed
+          positioning has no "natural resting spot" to be inline at, so it's either
+          fully hidden or immediately pinned at the very top - no in-between state
+          that can visually collide with anything. Covers the phase-1 buttons
+          (z-40 vs their z-30) once engaged. */}
       <div
-        className="sticky top-0 z-20 px-5 pb-3.5 pt-5"
+        className="fixed left-0 right-0 top-0 z-40 px-5 pb-3.5 pt-5"
         style={{
           background: "var(--color-bg)",
           boxShadow: "0 6px 14px rgba(0,0,0,0.12)",
@@ -170,9 +214,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
         }}
       >
         <div className="flex justify-center">
-          <button type="button" onClick={handleToggleTracked}>
-            <Badge variant="neutral">{tracked ? "Watching" : "Not Watching"}</Badge>
-          </button>
+          <ShowStatusBadge tracked={tracked} onClick={handleToggleTracked} />
         </div>
 
         <div className="mt-2 flex items-center gap-1.5">
@@ -190,11 +232,13 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           <div className="flex-1" />
           <div className="flex w-[55px] shrink-0 justify-end gap-[7px]">
             {isEpisodesTab && <Checkmark filled={watchedAll} size={26} onClick={handleShowCheckmark} />}
-            <button type="button" aria-label="More options" onClick={() => setMenuOpen(true)}>
-              <CircleIconButton size={24}>
-                <OverflowIcon />
-              </CircleIconButton>
-            </button>
+            {tracked && (
+              <button type="button" aria-label="More options" onClick={() => setMenuOpen(true)}>
+                <CircleIconButton size={24}>
+                  <OverflowIcon />
+                </CircleIconButton>
+              </button>
+            )}
           </div>
         </div>
 
@@ -202,34 +246,15 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           <ProgressBar percent={show.progressPercent} thickness={5} />
         </div>
 
-        <div className="mt-3 flex">
-          <Link
-            href={`/show/${show.id}`}
-            className="flex-1 pb-2 text-center text-xs font-extrabold tracking-wide"
-            style={{
-              color: isEpisodesTab ? "var(--color-text-secondary)" : "var(--color-accent)",
-              borderBottom: isEpisodesTab ? "none" : "2.5px solid var(--color-accent)",
-            }}
-          >
-            ABOUT
-          </Link>
-          <Link
-            href={`/show/${show.id}/episodes`}
-            className="flex-1 pb-2 text-center text-xs font-extrabold tracking-wide"
-            style={{
-              color: isEpisodesTab ? "var(--color-accent)" : "var(--color-text-secondary)",
-              borderBottom: isEpisodesTab ? "2.5px solid var(--color-accent)" : "none",
-            }}
-          >
-            EPISODES
-          </Link>
-        </div>
+        <ShowTabs showId={show.id} isEpisodesTab={isEpisodesTab} compact />
       </div>
 
       <OverflowMenu
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
         onRemove={() => {
+          store.removeShowFromActive(show.id);
+          setTracked(false);
           setMenuOpen(false);
           router.push("/");
         }}

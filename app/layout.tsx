@@ -3,7 +3,9 @@ import { Figtree, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/lib/theme/ThemeProvider";
 import { themeInitScript } from "@/lib/theme/theme-script";
 import { WatchListStoreProvider } from "@/lib/state/WatchListStore";
+import { UserProvider } from "@/lib/state/UserProvider";
 import { getWatchListSections } from "@/lib/data/watch-list";
+import { getUser } from "@/lib/data/user";
 import { DEV_USER_ID } from "@/lib/data/dev-user";
 import "./globals.css";
 
@@ -35,7 +37,10 @@ export default async function RootLayout({
   // Sheet - mounted simultaneously, since the sheet is a modal over the still-
   // mounted Watch List - share one live copy of this data instead of each
   // holding its own disconnected snapshot.
-  const watchListSections = await getWatchListSections(DEV_USER_ID);
+  const [watchListSections, user] = await Promise.all([
+    getWatchListSections(DEV_USER_ID),
+    getUser(DEV_USER_ID),
+  ]);
 
   return (
     <html lang="en" className={`${figtree.variable} ${jetBrainsMono.variable} h-full antialiased`}>
@@ -45,10 +50,12 @@ export default async function RootLayout({
       </head>
       <body className="min-h-full flex flex-col font-sans" suppressHydrationWarning>
         <ThemeProvider>
-          <WatchListStoreProvider initial={watchListSections}>
-            {children}
-            {modal}
-          </WatchListStoreProvider>
+          <UserProvider initial={user}>
+            <WatchListStoreProvider initial={watchListSections}>
+              {children}
+              {modal}
+            </WatchListStoreProvider>
+          </UserProvider>
         </ThemeProvider>
       </body>
     </html>

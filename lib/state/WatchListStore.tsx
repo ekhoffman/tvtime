@@ -1,7 +1,14 @@
 "use client";
 
 import { createContext, useContext, useState } from "react";
-import type { Episode, EpisodeWithWatchState, Season, WatchListCard, WatchListSections } from "@/lib/data/types";
+import type {
+  Episode,
+  EpisodeWithWatchState,
+  Season,
+  ShowSummary,
+  WatchListCard,
+  WatchListSections,
+} from "@/lib/data/types";
 
 export type SectionKey = keyof WatchListSections;
 
@@ -210,6 +217,31 @@ function unwatchSeasonInSections(
   return { ...sections, watched: nextWatched, watchNext: [restored, ...sections.watchNext] };
 }
 
+// Soft-delete: pulls a show's live card out of the active Watch List sections
+// but leaves `watched` untouched, so its watch history survives for a
+// potential re-add later (see addToNotStartedSection below).
+function removeShowFromActiveSections(sections: WatchListSections, showId: number): WatchListSections {
+  const next = { ...sections };
+  for (const key of LIVE_SECTIONS) {
+    next[key] = sections[key].filter((c) => c.show.id !== showId);
+  }
+  return next;
+}
+
+// The inverse of a soft-delete: restores a show as a fresh Not Started card at
+// a given resume point (typically its first unwatched episode - callers
+// resolve that against `sections.watched` first, so a re-add correctly skips
+// whatever was already watched before removal instead of restarting at E01).
+function addToNotStartedSection(
+  sections: WatchListSections,
+  show: ShowSummary,
+  episode: Episode,
+  upcomingEpisodes: Episode[]
+): WatchListSections {
+  const card: WatchListCard = { show, episode, watched: false, watchCount: 1, upcomingEpisodes, badge: null };
+  return { ...sections, notStarted: [card, ...sections.notStarted] };
+}
+
 export type WatchListStoreValue = {
   sections: WatchListSections;
   /** Where an unwatched card for this episode currently lives, if any. */
@@ -232,6 +264,11 @@ export type WatchListStoreValue = {
    *  doesn't know about (nothing to reconcile there). */
   markSeasonWatched: (showId: number, episodeIds: Set<number>) => void;
   unwatchSeason: (showId: number, episodeIds: Set<number>) => void;
+  /** Soft-delete: removes the show's live card (watchNext/watchLater/notStarted)
+   *  but preserves its `watched` history for a potential re-add. */
+  removeShowFromActive: (showId: number) => void;
+  /** Restores a show as a fresh Not Started card at the given resume point. */
+  addShowToNotStarted: (show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[]) => void;
 };
 
 // Some episodes (e.g. a show's current Watch List card, or one queued behind
@@ -251,6 +288,29 @@ export function resolveSeason(season: Season, store: WatchListStoreValue): Seaso
   const episodes = season.episodes.map((e) => ({ ...e, watched: resolveEpisodeWatched(e, store) }));
   const watchedCount = episodes.filter((e) => e.watched).length;
   return { ...season, episodes, watchedCount };
+}
+
+// Where a show should resume when (re-)added to the Watch List: the first
+// unwatched episode across all seasons with real per-episode data, in air
+// order. Resolving against the store first (not just each season's own
+// static flags) means resuming after a prior removal correctly skips
+// whatever was already watched, instead of always restarting at S01E01 -
+// the whole point of "watch history preserved for potential re-add." Used by
+// both Show Detail's re-track toggle and tracking a show for the first time
+// from Search (where every episode's static flag is false, so this simply
+// resolves to episode 1 with no special-casing needed). Returns null if
+// everything known is already watched (nothing to surface as Not Started).
+export function findResumePoint(
+  seasons: Season[],
+  store: WatchListStoreValue
+): { episode: Episode; upcoming: Episode[] } | null {
+  const episodes = seasons
+    .map((season) => resolveSeason(season, store))
+    .flatMap((season) => season.episodes)
+    .sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber);
+  const index = episodes.findIndex((e) => !e.watched);
+  if (index === -1) return null;
+  return { episode: episodes[index], upcoming: episodes.slice(index + 1) };
 }
 
 const WatchListStoreContext = createContext<WatchListStoreValue | null>(null);
@@ -329,6 +389,14 @@ export function WatchListStoreProvider({
     setSections((prev) => unwatchSeasonInSections(prev, showId, episodeIds));
   }
 
+  function removeShowFromActive(showId: number) {
+    setSections((prev) => removeShowFromActiveSections(prev, showId));
+  }
+
+  function addShowToNotStarted(show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[]) {
+    setSections((prev) => addToNotStartedSection(prev, show, episode, upcomingEpisodes));
+  }
+
   const value: WatchListStoreValue = {
     sections,
     findLiveCard,
@@ -341,6 +409,8 @@ export function WatchListStoreProvider({
     markUnwatched,
     markSeasonWatched,
     unwatchSeason,
+    removeShowFromActive,
+    addShowToNotStarted,
   };
 
   return <WatchListStoreContext.Provider value={value}>{children}</WatchListStoreContext.Provider>;
