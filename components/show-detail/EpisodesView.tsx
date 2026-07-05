@@ -1,14 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RewatchModal } from "@/components/ui/RewatchModal";
+import { COLLAPSED_HEADER_CLEARANCE_PX } from "./ShowHeader";
 import { SeasonRow } from "./SeasonRow";
 import { resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
-import {
-  incrementRewatch as incrementRewatchAction,
-  markEpisodeWatched,
-  unmarkEpisodeWatched,
-} from "@/lib/data/watch-list-actions";
 import type { Season } from "@/lib/data/types";
 
 type RewatchTarget = {
@@ -23,6 +19,29 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
   const store = useWatchListStore();
   const [seasons, setSeasons] = useState(initialSeasons);
   const [rewatchTarget, setRewatchTarget] = useState<RewatchTarget | null>(null);
+  // Captured once at mount, from the server's initial default-expand choice
+  // (the first season with something unwatched) - deliberately not
+  // recomputed as watch state changes later, so it doesn't fight the user's
+  // own manual expand/collapse toggles after load.
+  const autoExpandedSeasonId = useRef(initialSeasons.find((s) => s.expanded)?.id ?? null).current;
+  const autoExpandedRowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (autoExpandedSeasonId === null) return;
+    const el = autoExpandedRowRef.current;
+    if (!el) return;
+    // Deferred a frame so this runs after ShowHeader's own mount effect
+    // (which resets scroll to 0) has committed, rather than racing it.
+    const frame = requestAnimationFrame(() => {
+      const rect = el.getBoundingClientRect();
+      const hiddenBelowFold = rect.top > window.innerHeight;
+      if (!hiddenBelowFold) return;
+      const target = window.scrollY + rect.top - COLLAPSED_HEADER_CLEARANCE_PX;
+      window.scrollTo({ top: Math.max(0, target) });
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const resolvedSeasons = seasons.map((s) => resolveSeason(s, store));
 
@@ -81,8 +100,9 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
 
     // Not tracked by the store at all - true for every special (they're
     // never a live/queued Watch List card) and for any other episode outside
-    // the store's knowledge. Updated locally and persisted directly here,
-    // rather than through the store, since it has nothing to reconcile.
+    // the store's knowledge. Routes through the store's shared local-override
+    // map (rather than local-only state) so other views resolving through
+    // resolveEpisodeWatched - e.g. the Episode Sheet - see this immediately.
     setSeasons((prev) =>
       prev.map((s, i) =>
         i === seasonIndex
@@ -94,7 +114,7 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
           : s
       )
     );
-    markEpisodeWatched(episodeId, resolved.showId).catch((err) => console.error("Failed to persist watched episode", err));
+    store.markLocalWatched(episodeId, resolved.showId);
   }
 
   function closeRewatch() {
@@ -110,10 +130,11 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
     }
 
     // Local-only (e.g. a special, never a store-tracked live/queued card) -
-    // same persist-directly approach as handleEpisodeCheckmark above.
+    // same shared-store approach as handleEpisodeCheckmark above.
     const { seasonIndex, episodeId } = rewatchTarget;
     if (episodeId !== undefined) {
       const resolved = resolvedSeasons[seasonIndex];
+      const episode = resolved.episodes.find((e) => e.id === episodeId);
       setSeasons((prev) =>
         prev.map((s, i) =>
           i === seasonIndex
@@ -121,7 +142,7 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
             : s
         )
       );
-      incrementRewatchAction(episodeId, resolved.showId).catch((err) => console.error("Failed to persist rewatch", err));
+      store.incrementLocalRewatch(episodeId, resolved.showId, episode?.watchCount ?? 1);
     }
     closeRewatch();
   }
@@ -142,7 +163,7 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
         store.unwatchSeason(resolved.showId, episodeIds);
       }
     } else {
-      unmarkEpisodeWatched(episodeId).catch((err) => console.error("Failed to persist unwatched episode", err));
+      store.markLocalUnwatched(episodeId);
     }
 
     setSeasons((prev) =>
@@ -165,13 +186,19 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
     <div className="px-5 pb-10">
       <div>
         {resolvedSeasons.map((season, i) => (
-          <SeasonRow
+          <div
             key={season.id}
-            season={season}
-            onToggleExpand={() => toggleExpand(i)}
-            onSeasonCheckmark={() => handleSeasonCheckmark(i)}
-            onEpisodeCheckmark={(episodeId) => handleEpisodeCheckmark(i, episodeId)}
-          />
+            ref={(el) => {
+              if (season.id === autoExpandedSeasonId) autoExpandedRowRef.current = el;
+            }}
+          >
+            <SeasonRow
+              season={season}
+              onToggleExpand={() => toggleExpand(i)}
+              onSeasonCheckmark={() => handleSeasonCheckmark(i)}
+              onEpisodeCheckmark={(episodeId) => handleEpisodeCheckmark(i, episodeId)}
+            />
+          </div>
         ))}
       </div>
 

@@ -10,7 +10,7 @@ import { ShowBadge } from "@/components/ui/ShowBadge";
 import { DotsCarousel } from "./DotsCarousel";
 import { episodeCode } from "@/lib/format";
 import { getAdjacentEpisodeIds } from "@/lib/data/episode-utils";
-import { useWatchListStore } from "@/lib/state/WatchListStore";
+import { resolveEpisodeWatchCount, resolveEpisodeWatched, useWatchListStore } from "@/lib/state/WatchListStore";
 import type { EpisodeDetail } from "@/lib/data/types";
 
 function formatAirdate(iso: string) {
@@ -29,21 +29,19 @@ const SWIPE_THRESHOLD_PX = 50;
 export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
   const router = useRouter();
   const store = useWatchListStore();
-  // Not every episode corresponds to a card in the Watch List right now (e.g.
-  // browsing ahead to an episode that isn't the show's current one yet via
-  // swipe/arrow before marking anything watched) - fall back to purely local
-  // state for that case, since there's nothing shared to sync with.
-  const [localWatched, setLocalWatched] = useState(episode.watched);
-  const [localWatchCount, setLocalWatchCount] = useState(episode.watchCount);
   const [rewatchOpen, setRewatchOpen] = useState(false);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
 
   const liveLocation = store.findLiveCard(episode.id);
   const watchedIndex = store.findWatchedIndex(episode.id);
   const queuedLocation = store.findQueuedEpisode(episode.id);
-  const inStore = liveLocation !== null || watchedIndex !== null || queuedLocation !== null;
-  const watched = inStore ? watchedIndex !== null : localWatched;
-  const watchCount = watchedIndex !== null ? store.sections.watched[watchedIndex].watchCount : localWatchCount;
+  // Not every episode corresponds to a card in the Watch List right now (e.g.
+  // a special, or any episode of an untracked show) - resolveEpisodeWatched
+  // falls back to the store's shared local-override map for that case, same
+  // mechanism Show Detail's Episodes tab resolves through, so both views
+  // agree immediately with no page refetch needed.
+  const watched = resolveEpisodeWatched(episode, store);
+  const watchCount = resolveEpisodeWatchCount(episode, store);
 
   const { prevId, nextId } = getAdjacentEpisodeIds(episode);
   const activeIndex = episode.seasonEpisodeIds.indexOf(episode.id);
@@ -90,7 +88,10 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
       // since the currently-visible episode is still unwatched.
       store.markQueuedWatched(queuedLocation);
     } else {
-      setLocalWatched(true);
+      // Not tracked by the store at all - true for every special (they're
+      // never a live/queued Watch List card) and for any other episode
+      // outside the store's knowledge.
+      store.markLocalWatched(episode.id, episode.showId);
     }
   }
 
@@ -194,7 +195,7 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
           if (watchedIndex !== null) {
             store.incrementRewatch(watchedIndex);
           } else {
-            setLocalWatchCount((c) => c + 1);
+            store.incrementLocalRewatch(episode.id, episode.showId, watchCount);
           }
           setRewatchOpen(false);
         }}
@@ -202,8 +203,7 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
           if (watchedIndex !== null) {
             store.markUnwatched(watchedIndex);
           } else {
-            setLocalWatched(false);
-            setLocalWatchCount(1);
+            store.markLocalUnwatched(episode.id);
           }
           setRewatchOpen(false);
         }}

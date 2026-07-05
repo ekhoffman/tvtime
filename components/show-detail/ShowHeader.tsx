@@ -16,6 +16,14 @@ import { ShowTabs } from "./ShowTabs";
 import { findResumePoint, resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
 import type { Season, Show } from "@/lib/data/types";
 
+// Approximate rendered height of the fixed collapsed bar below (badge row +
+// back/title/checkmark row + progress + tabs, plus its own padding) - used
+// by other Show Detail views (e.g. EpisodesView's initial scroll-into-view)
+// to know how much space to clear at the top once the header is collapsed,
+// since that bar renders `display: none` until then and can't be measured
+// directly.
+export const COLLAPSED_HEADER_CLEARANCE_PX = 160;
+
 // Seasons with real per-episode data resolve against the shared store (so
 // this always agrees with the Episodes tab); seasons with none (e.g. older,
 // already fully-watched seasons with no live Watch List card) just trust
@@ -124,6 +132,8 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
     const resume = findResumePoint(seasons, store);
     if (resume) {
       store.addShowToNotStarted(show, resume.episode, resume.upcoming);
+    } else {
+      store.trackShowOnly(show.id);
     }
     setTracked(true);
   }

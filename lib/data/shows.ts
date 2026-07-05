@@ -237,7 +237,7 @@ export const getSeasons = cache(async (showId: number): Promise<Season[]> => {
 
   const highestSeasonNumber = Math.max(0, ...(seasonRows ?? []).map((s) => s.number));
 
-  const seasons: Season[] = (seasonRows ?? []).map((s) => {
+  const unexpandedSeasons = (seasonRows ?? []).map((s) => {
     // Specials keep whatever real season TVMaze happened to log them under,
     // but they're excluded here and collected into their own group below -
     // matching TV Time's "own collapsed section" behavior, not mixed in.
@@ -248,11 +248,21 @@ export const getSeasons = cache(async (showId: number): Promise<Season[]> => {
       number: s.number,
       episodeCount: s.episode_count,
       watchedCount: episodes.filter((e) => e.watched).length,
-      expanded: s.number === highestSeasonNumber,
       isSpecials: false,
       episodes,
     };
   });
+
+  // Default-expand only the first season (in air order) with something left
+  // to watch - specials don't count toward this, they always start
+  // collapsed. If nothing qualifies (the show's fully watched, or has no
+  // seasons yet), nothing is expanded by default.
+  const firstUnwatchedSeason = unexpandedSeasons.find((s) => s.watchedCount < s.episodeCount);
+
+  const seasons: Season[] = unexpandedSeasons.map((s) => ({
+    ...s,
+    expanded: firstUnwatchedSeason !== undefined && s.id === firstUnwatchedSeason.id,
+  }));
 
   const specialEpisodes = (episodeRows ?? [])
     .filter((e) => e.type !== "regular")

@@ -282,6 +282,22 @@ export type WatchListStoreValue = {
   removeShowFromActive: (showId: number) => void;
   /** Restores a show as a fresh Not Started card at the given resume point. */
   addShowToNotStarted: (show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[]) => void;
+  /** Persists tracking a show with no resume point (everything already
+   *  watched) - e.g. re-tracking a fully-watched show. Unlike
+   *  addShowToNotStarted, there's nothing unwatched to surface as a live
+   *  card, so this only writes the tracked_shows row. */
+  trackShowOnly: (showId: number) => void;
+  /** Watched-state override for an episode outside the store's knowledge
+   *  entirely (e.g. a special, or any episode of an untracked show) - see
+   *  resolveEpisodeWatched/resolveEpisodeWatchCount. */
+  findLocalOverride: (episodeId: number) => { watched: boolean; watchCount: number } | null;
+  /** Persists + reflects a watched/rewatch/unwatch for an episode the store
+   *  doesn't otherwise track, so every view resolving through
+   *  resolveEpisodeWatched (Episode Sheet, Show Detail's Episodes tab, ...)
+   *  reflects it immediately with no page refetch needed. */
+  markLocalWatched: (episodeId: number, showId: number) => void;
+  incrementLocalRewatch: (episodeId: number, showId: number, baseWatchCount: number) => void;
+  markLocalUnwatched: (episodeId: number) => void;
   /** Fetches and prepends the next-older page of watched episodes (see
    *  `sections.hasMoreWatched`). No-op while already loading. */
   loadMoreWatched: () => void;
@@ -291,18 +307,34 @@ export type WatchListStoreValue = {
 // Some episodes (e.g. a show's current Watch List card, or one queued behind
 // it) are also tracked by this store - the store is the source of truth for
 // those specific episodes' watched status, since the Episode Sheet mutates it
-// directly. Episodes outside the store's knowledge (e.g. an older, already-
-// fully-watched season with no live Watch List card) fall back to whatever
-// static/local watched flag the caller already has for it.
+// directly. Episodes outside the store's knowledge entirely (a special, or
+// any episode of an untracked show) fall back to the local-override map (see
+// markLocalWatched/incrementLocalRewatch/markLocalUnwatched) if one has been
+// recorded this session, then to whatever static watched flag the caller
+// already has for it.
 export function resolveEpisodeWatched(episode: EpisodeWithWatchState, store: WatchListStoreValue): boolean {
   if (store.findWatchedIndex(episode.id) !== null) return true;
+  const override = store.findLocalOverride(episode.id);
+  if (override) return override.watched;
   if (store.findLiveCard(episode.id) !== null || store.findQueuedEpisode(episode.id) !== null) return false;
   return episode.watched;
 }
 
+export function resolveEpisodeWatchCount(episode: EpisodeWithWatchState, store: WatchListStoreValue): number {
+  const watchedIndex = store.findWatchedIndex(episode.id);
+  if (watchedIndex !== null) return store.sections.watched[watchedIndex].watchCount;
+  const override = store.findLocalOverride(episode.id);
+  if (override) return override.watchCount;
+  return episode.watchCount;
+}
+
 export function resolveSeason(season: Season, store: WatchListStoreValue): Season {
   if (season.episodes.length === 0) return season;
-  const episodes = season.episodes.map((e) => ({ ...e, watched: resolveEpisodeWatched(e, store) }));
+  const episodes = season.episodes.map((e) => ({
+    ...e,
+    watched: resolveEpisodeWatched(e, store),
+    watchCount: resolveEpisodeWatchCount(e, store),
+  }));
   const watchedCount = episodes.filter((e) => e.watched).length;
   return { ...season, episodes, watchedCount };
 }
@@ -348,6 +380,9 @@ export function WatchListStoreProvider({
 }) {
   const [sections, setSections] = useState(initial);
   const [loadingMoreWatched, setLoadingMoreWatched] = useState(false);
+  const [localOverrides, setLocalOverrides] = useState<Map<number, { watched: boolean; watchCount: number }>>(
+    new Map()
+  );
 
   function findLiveCard(episodeId: number): { section: SectionKey; index: number } | null {
     for (const key of LIVE_SECTIONS) {
@@ -430,6 +465,30 @@ export function WatchListStoreProvider({
     trackShow(show.id).catch((err) => console.error("Failed to persist track", err));
   }
 
+  function trackShowOnly(showId: number) {
+    trackShow(showId).catch((err) => console.error("Failed to persist track", err));
+  }
+
+  function findLocalOverride(episodeId: number) {
+    return localOverrides.get(episodeId) ?? null;
+  }
+
+  function markLocalWatched(episodeId: number, showId: number) {
+    setLocalOverrides((prev) => new Map(prev).set(episodeId, { watched: true, watchCount: 1 }));
+    markEpisodeWatched(episodeId, showId).catch((err) => console.error("Failed to persist watched episode", err));
+  }
+
+  function incrementLocalRewatch(episodeId: number, showId: number, baseWatchCount: number) {
+    const current = localOverrides.get(episodeId)?.watchCount ?? baseWatchCount;
+    setLocalOverrides((prev) => new Map(prev).set(episodeId, { watched: true, watchCount: current + 1 }));
+    incrementRewatchAction(episodeId, showId).catch((err) => console.error("Failed to persist rewatch", err));
+  }
+
+  function markLocalUnwatched(episodeId: number) {
+    setLocalOverrides((prev) => new Map(prev).set(episodeId, { watched: false, watchCount: 1 }));
+    unmarkEpisodeWatched(episodeId).catch((err) => console.error("Failed to persist unwatched episode", err));
+  }
+
   function loadMoreWatched() {
     if (loadingMoreWatched) return;
     setLoadingMoreWatched(true);
@@ -455,6 +514,11 @@ export function WatchListStoreProvider({
     unwatchSeason,
     removeShowFromActive,
     addShowToNotStarted,
+    trackShowOnly,
+    findLocalOverride,
+    markLocalWatched,
+    incrementLocalRewatch,
+    markLocalUnwatched,
     loadMoreWatched,
     loadingMoreWatched,
   };

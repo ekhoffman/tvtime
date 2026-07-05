@@ -79,6 +79,8 @@ export function SearchView() {
     const resume = findResumePoint(seasons, store);
     if (resume) {
       store.addShowToNotStarted(result, resume.episode, resume.upcoming);
+    } else {
+      store.trackShowOnly(result.id);
     }
   }
 
