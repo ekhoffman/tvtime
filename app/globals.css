@@ -80,6 +80,13 @@ body {
   color: var(--color-text-primary);
 }
 
+/* JetBrains Mono's default zero reads as an 8 at the small sizes used for
+   episode codes (S01 · E03) and counts (0/6) - slashed zero everywhere the
+   mono font is used disambiguates it without needing a different font. */
+.font-mono {
+  font-variant-numeric: slashed-zero;
+}
+
 @keyframes card-in {
   from {
     opacity: 0;

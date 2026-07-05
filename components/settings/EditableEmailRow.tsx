@@ -2,62 +2,93 @@
 
 import { useState } from "react";
 import { useUser } from "@/lib/state/UserProvider";
+import { createClient } from "@/lib/supabase/client";
 
 // Tap the email value to edit it inline; autosaves on blur/Enter rather than
 // needing a separate Save button, since it's a single lightweight field.
-// Escape reverts to the last saved value without committing the draft. Reads/
-// writes the shared UserProvider (not local-only state) so the avatar's
-// initial elsewhere in the app stays in sync with whatever's saved here.
+// Escape reverts to the last saved value without committing the draft.
+// Supabase requires confirming an email change via a link sent to the new
+// address before it takes effect, so the displayed email isn't updated
+// optimistically. Instead this shows a persistent "pending" line — sourced
+// from Supabase's own `new_email` field (via UserProvider) so it survives a
+// reload and isn't just a one-off toast that vanishes and leaves the row
+// looking unchanged, which is misleading while a confirmation is in flight.
 export function EditableEmailRow({ isLast = false }: { isLast?: boolean }) {
-  const { email, setEmail } = useUser();
+  const { email, pendingEmail: initialPendingEmail } = useUser();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(email);
+  const [pendingEmail, setPendingEmail] = useState(initialPendingEmail);
+  const [error, setError] = useState<string | null>(null);
 
   function startEditing() {
     setDraft(email);
+    setError(null);
     setEditing(true);
   }
 
-  function commit() {
+  async function commit() {
     const trimmed = draft.trim();
-    if (trimmed) setEmail(trimmed);
     setEditing(false);
+
+    if (!trimmed || trimmed === email) return;
+
+    const supabase = createClient();
+    const { data, error: updateError } = await supabase.auth.updateUser({ email: trimmed });
+
+    if (updateError) {
+      setError(updateError.message);
+    } else {
+      setError(null);
+      setPendingEmail(data.user?.new_email ?? trimmed);
+    }
   }
 
   return (
     <div
-      className="flex w-full items-center justify-between px-4 py-3.5"
+      className="flex w-full flex-col gap-1 px-4 py-3.5"
       style={{ borderBottom: isLast ? "none" : "1px solid var(--color-divider)" }}
     >
-      <span className="shrink-0 text-sm font-bold" style={{ color: "var(--color-text-primary)" }}>
-        Email
-      </span>
-      {editing ? (
-        <input
-          type="email"
-          value={draft}
-          autoFocus
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              setDraft(email);
-              setEditing(false);
-            }
-          }}
-          className="ml-3 min-w-0 flex-1 bg-transparent text-left text-sm font-semibold outline-none"
-          style={{ color: "var(--color-text-primary)" }}
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={startEditing}
-          className="text-sm font-semibold"
-          style={{ color: "var(--color-text-secondary)" }}
-        >
-          {email}
-        </button>
+      <div className="flex items-center justify-between">
+        <span className="shrink-0 text-sm font-bold" style={{ color: "var(--color-text-primary)" }}>
+          Email
+        </span>
+        {editing ? (
+          <input
+            type="email"
+            value={draft}
+            autoFocus
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") {
+                setDraft(email);
+                setEditing(false);
+              }
+            }}
+            className="ml-3 min-w-0 flex-1 bg-transparent text-left text-sm font-semibold outline-none"
+            style={{ color: "var(--color-text-primary)" }}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={startEditing}
+            className="text-sm font-semibold"
+            style={{ color: "var(--color-text-secondary)" }}
+          >
+            {email}
+          </button>
+        )}
+      </div>
+      {error && (
+        <span className="text-right text-xs font-semibold" style={{ color: "var(--color-destructive)" }}>
+          {error}
+        </span>
+      )}
+      {!error && pendingEmail && (
+        <span className="text-right text-xs font-semibold" style={{ color: "var(--color-text-secondary)" }}>
+          Pending confirmation: {pendingEmail}
+        </span>
       )}
     </div>
   );

@@ -1,15 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { EditableEmailRow } from "@/components/settings/EditableEmailRow";
 import { SettingsGroup } from "@/components/settings/SettingsGroup";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import { useTheme } from "@/lib/theme/ThemeProvider";
+import { createClient } from "@/lib/supabase/client";
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
+  const router = useRouter();
+
+  async function handleSignOut() {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.replace("/login");
+    router.refresh();
+  }
 
   return (
     <div className="h-full overflow-y-auto">
@@ -37,7 +47,7 @@ export default function SettingsPage() {
         <SettingsGroup label="Account">
           <EditableEmailRow />
           <SettingsRow label="Change Password" chevron />
-          <SettingsRow label="Sign Out" destructive isLast />
+          <SettingsRow label="Sign Out" destructive isLast onClick={handleSignOut} />
         </SettingsGroup>
 
         <SettingsGroup label="Appearance">

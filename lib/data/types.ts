@@ -4,6 +4,8 @@
 
 export type UserProfile = {
   email: string;
+  /** set while a Supabase email change is awaiting confirmation via the link sent to this address */
+  pendingEmail?: string;
 };
 
 export type ShowSummary = {
@@ -39,11 +41,14 @@ export type Episode = {
   showId: number;
   seasonId: number;
   seasonNumber: number;
-  episodeNumber: number;
+  /** null for specials - TVMaze never numbers them. */
+  episodeNumber: number | null;
   name: string;
   summary: string;
   airdate: string;
   imageUrl?: string;
+  /** TVMaze-flagged special (significant or insignificant) - excluded from the Watch List and progress. */
+  isSpecial: boolean;
 };
 
 export type EpisodeWithWatchState = Episode & {
@@ -58,6 +63,8 @@ export type Season = {
   episodeCount: number;
   watchedCount: number;
   expanded: boolean;
+  /** True for the synthetic "Specials" group (id -1) appended after the last real season. */
+  isSpecials: boolean;
   episodes: EpisodeWithWatchState[];
 };
 
@@ -73,7 +80,10 @@ export type WatchListCard = {
 };
 
 export type WatchListSections = {
+  /** Oldest-first (most recently watched last, at the bottom, closest to Watch Next). */
   watched: WatchListCard[];
+  /** Whether there are older watched episodes beyond what's currently loaded. */
+  hasMoreWatched: boolean;
   watchNext: WatchListCard[];
   watchLater: WatchListCard[];
   notStarted: WatchListCard[];

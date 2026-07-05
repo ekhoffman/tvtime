@@ -1,0 +1,166 @@
+-- TV Tracker schema — see tv-tracker-prd.md §3 for the design rationale.
+-- Run this once in the Supabase SQL Editor on a fresh project.
+
+-- ── Shared show metadata (cached from TVMaze) ──────────────────────────────
+
+create table shows (
+  id int primary key, -- TVMaze show ID
+  name text not null,
+  status text not null,
+  network text,
+  premiered date,
+  ended date,
+  runtime_minutes int,
+  genres text[] not null default '{}',
+  summary text,
+  poster_url text,
+  backdrop_url text,
+  tvmaze_updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+create table seasons (
+  id int primary key, -- TVMaze season ID
+  show_id int not null references shows(id) on delete cascade,
+  number int not null,
+  episode_count int not null default 0,
+  premiered date,
+  poster_url text
+);
+create index seasons_show_id_idx on seasons(show_id);
+
+create table episodes (
+  id int primary key, -- TVMaze episode ID
+  show_id int not null references shows(id) on delete cascade,
+  season_id int not null references seasons(id) on delete cascade,
+  season_number int not null,
+  episode_number int, -- null for specials - TVMaze never numbers them
+  name text not null,
+  summary text,
+  airdate date,
+  runtime_minutes int,
+  image_url text,
+  -- TVMaze's episode "type": 'regular', 'significant_special', or
+  -- 'insignificant_special' - both special types are treated identically
+  -- everywhere in this app (excluded from Watch List/progress, shown in
+  -- their own collapsed Specials section on Show Detail).
+  type text not null default 'regular',
+  tvmaze_updated_at timestamptz not null default now()
+);
+create index episodes_show_id_idx on episodes(show_id);
+create index episodes_season_id_idx on episodes(season_id);
+
+create table cast_members (
+  id bigserial primary key,
+  show_id int not null references shows(id) on delete cascade,
+  person_name text not null,
+  character_name text not null,
+  image_url text,
+  sort_order int not null default 0
+);
+create index cast_members_show_id_idx on cast_members(show_id);
+
+-- ── Per-user tracking data ─────────────────────────────────────────────────
+
+create table tracked_shows (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  show_id int not null references shows(id) on delete cascade,
+  added_at timestamptz not null default now(),
+  removed_at timestamptz,
+  rewatch_active boolean not null default false,
+  unique (user_id, show_id)
+);
+create index tracked_shows_user_id_idx on tracked_shows(user_id);
+
+create table watched_episodes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  episode_id int not null references episodes(id) on delete cascade,
+  show_id int not null references shows(id) on delete cascade,
+  watched_at timestamptz not null,
+  watch_count int not null default 1,
+  unique (user_id, episode_id)
+);
+create index watched_episodes_user_id_idx on watched_episodes(user_id);
+create index watched_episodes_episode_id_idx on watched_episodes(episode_id);
+create index watched_episodes_show_id_idx on watched_episodes(show_id);
+
+create table user_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  theme text not null default 'system' check (theme in ('system', 'light', 'dark')),
+  watched_section_days int not null default 60
+);
+
+-- ── Row-Level Security ──────────────────────────────────────────────────────
+-- Shared metadata: readable by any authenticated user. Writes come only from
+-- the server (TVMaze sync + nightly cron) using the service_role key, which
+-- bypasses RLS entirely — so no insert/update/delete policies are defined here.
+
+alter table shows enable row level security;
+alter table seasons enable row level security;
+alter table episodes enable row level security;
+alter table cast_members enable row level security;
+
+-- Full CRUD for authenticated users, not just select: the app fetches+caches
+-- a show from TVMaze the first time either user tracks it, so both reads and
+-- the cache-fill writes need to go through here. This app has exactly two
+-- trusted users with no open signup, so the only isolation that matters is
+-- per-user data below, not locking non-existent untrusted users out of a
+-- shared, read-mostly TVMaze mirror.
+create policy "Authenticated users can read/write shows cache"
+  on shows for all to authenticated using (true) with check (true);
+create policy "Authenticated users can read/write seasons cache"
+  on seasons for all to authenticated using (true) with check (true);
+create policy "Authenticated users can read/write episodes cache"
+  on episodes for all to authenticated using (true) with check (true);
+create policy "Authenticated users can read/write cast_members cache"
+  on cast_members for all to authenticated using (true) with check (true);
+
+-- Per-user tables: full CRUD, restricted to the owning user.
+
+alter table tracked_shows enable row level security;
+alter table watched_episodes enable row level security;
+alter table user_settings enable row level security;
+
+create policy "Users manage their own tracked shows"
+  on tracked_shows for all
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+create policy "Users manage their own watched episodes"
+  on watched_episodes for all
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+create policy "Users manage their own settings"
+  on user_settings for all
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- ── Migration: denormalize show_id onto watched_episodes ───────────────────
+-- Run this once in the SQL Editor against the already-applied schema above
+-- (which now has show_id inline for fresh installs). Without this, deleting/
+-- querying a user's watched episodes by show requires first paginating
+-- through `episodes` to resolve episode_id -> show_id - Supabase's default
+-- 1000-row response cap silently truncated that lookup during the TV Time
+-- "stopped" show cleanup and nearly left most of a user's rows undeleted.
+alter table watched_episodes add column if not exists show_id int references shows(id) on delete cascade;
+
+update watched_episodes we
+set show_id = e.show_id
+from episodes e
+where e.id = we.episode_id and we.show_id is null;
+
+alter table watched_episodes alter column show_id set not null;
+create index if not exists watched_episodes_show_id_idx on watched_episodes(show_id);
+
+-- ── Migration: TVMaze specials support on episodes ─────────────────────────
+-- Run this once in the SQL Editor. TVMaze never numbers specials, and this
+-- app treats both special types identically (excluded from Watch List and
+-- progress, shown in their own collapsed Specials section on Show Detail).
+alter table episodes alter column episode_number drop not null;
+alter table episodes add column if not exists type text not null default 'regular';

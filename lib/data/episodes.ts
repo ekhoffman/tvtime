@@ -1,16 +1,56 @@
+"use server";
+
 import type { EpisodeDetail } from "@/lib/data/types";
-import { getEpisodeDetailMock } from "@/lib/mock/episodes.mock";
+import { createClient } from "@/lib/supabase/server";
 
-// Phase 1: mock-backed. Phase 3(c) replaces this with a real Supabase-backed
-// lookup (shared by Show Detail and the Episode Bottom Sheet) with the same signature.
 export async function getEpisodeDetail(episodeId: number): Promise<EpisodeDetail | null> {
-  return getEpisodeDetailMock(episodeId);
-}
+  const supabase = await createClient();
 
-export function getAdjacentEpisodeIds(episode: EpisodeDetail): { prevId: number | null; nextId: number | null } {
-  const idx = episode.seasonEpisodeIds.indexOf(episode.id);
+  const { data: episode } = await supabase.from("episodes").select("*, shows(name)").eq("id", episodeId).maybeSingle();
+  if (!episode) return null;
+
+  // Specials share a season_id with whatever real season TVMaze logged them
+  // under, but they're shown in their own group on Show Detail (see
+  // getSeasons) - so their dots-carousel adjacency is among other specials
+  // for this show (by airdate, since they're unnumbered), not season_id.
+  // Filtering regular episodes to type="regular" here too keeps specials
+  // from sneaking into a regular episode's carousel via a shared season_id.
+  const { data: seasonEpisodes } =
+    episode.type === "regular"
+      ? await supabase.from("episodes").select("id").eq("season_id", episode.season_id).eq("type", "regular").order("episode_number")
+      : await supabase.from("episodes").select("id").eq("show_id", episode.show_id).neq("type", "regular").order("airdate");
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  let watched = false;
+  let watchCount = 0;
+  if (user) {
+    const { data: watchedRow } = await supabase
+      .from("watched_episodes")
+      .select("watch_count")
+      .eq("user_id", user.id)
+      .eq("episode_id", episodeId)
+      .maybeSingle();
+    watched = Boolean(watchedRow);
+    watchCount = watchedRow?.watch_count ?? 0;
+  }
+
   return {
-    prevId: idx > 0 ? episode.seasonEpisodeIds[idx - 1] : null,
-    nextId: idx >= 0 && idx < episode.seasonEpisodeIds.length - 1 ? episode.seasonEpisodeIds[idx + 1] : null,
+    id: episode.id,
+    showId: episode.show_id,
+    seasonId: episode.season_id,
+    seasonNumber: episode.season_number,
+    episodeNumber: episode.episode_number,
+    name: episode.name,
+    summary: episode.summary ?? "",
+    airdate: episode.airdate ?? "",
+    imageUrl: episode.image_url ?? undefined,
+    isSpecial: episode.type !== "regular",
+    watched,
+    watchCount,
+    showName: (episode.shows as unknown as { name: string } | null)?.name ?? "",
+    seasonEpisodeIds: (seasonEpisodes ?? []).map((e) => e.id),
   };
 }

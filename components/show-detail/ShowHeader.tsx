@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
+import { Poster } from "@/components/ui/Poster";
 import { PosterPlaceholder } from "@/components/ui/PosterPlaceholder";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { RewatchModal } from "@/components/ui/RewatchModal";
@@ -161,8 +163,36 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           duplicate-looking second ABOUT/EPISODES row until the rest of this
           block finished scrolling away on its own. */}
       <div style={{ visibility: collapsed ? "hidden" : "visible" }}>
-        <div className="relative h-[220px] shrink-0">
-          <PosterPlaceholder label="SHOW BACKDROP" className="h-full w-full" />
+        <div className="relative h-[220px] shrink-0 overflow-hidden">
+          {show.posterUrl || show.backdropUrl ? (
+            <>
+              {/* TVMaze only provides a portrait poster, no true landscape
+                  backdrop - stretching that to fill this full-bleed band crops
+                  in tight on an arbitrary slice. Blurring it as ambient fill
+                  behind the actual poster (shown at its real aspect ratio)
+                  reads as intentional regardless of the source image's shape. */}
+              <Image
+                src={show.backdropUrl ?? show.posterUrl!}
+                alt=""
+                fill
+                sizes="100vw"
+                className="scale-110 object-cover blur-xl brightness-75"
+              />
+              <div className="absolute inset-0 flex items-center justify-center py-3.5">
+                {/* Fixed width at the ~2:3 ratio TVMaze posters actually use,
+                    rather than w-auto - next/image's fill mode needs the
+                    parent to have real dimensions on both axes. */}
+                <Poster
+                  src={show.posterUrl ?? show.backdropUrl}
+                  alt={show.name}
+                  className="h-full w-[124px] rounded-thumb shadow-xl"
+                  sizes="124px"
+                />
+              </div>
+            </>
+          ) : (
+            <PosterPlaceholder label="SHOW BACKDROP" className="h-full w-full" />
+          )}
           <div
             className="absolute inset-0"
             style={{ background: "linear-gradient(to top, var(--color-bg), rgba(0,0,0,0) 45%)" }}

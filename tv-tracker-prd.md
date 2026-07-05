@@ -347,13 +347,19 @@ Accessible from a small gear icon (placement TBD in implementation - probably na
 
 ## 8. One-Time TV Time Import
 
-**Context:** TV Time is shutting down July 15, 2026. Users can export their data via TV Time's GDPR self-service tool at `https://gdpr.tvtime.com/gdpr/self-service`. A third-party Chrome extension (Refract's TV Time Out) produces a cleaner JSON/CSV export, but requires an active browser session.
+**Context:** TV Time is shutting down July 15, 2026. Users can export their data via TV Time's GDPR self-service tool at `https://gdpr.tvtime.com/gdpr/self-service`. A third-party Chrome extension (Refract's TV Time Out) produces a cleaner JSON export, but requires an active browser session.
 
 **Scope:** Not a polished user-facing feature. This is an admin/one-time flow to be used once per user.
 
+**Source of truth: the Chrome extension export, not the GDPR export.** Confirmed by inspecting both exports directly:
+- The GDPR export's CSVs contain no external show identifier — only TV Time's internal `tv_show_id` plus title (sometimes with a disambiguating year).
+- The Chrome extension's `tvtime-series-*.json` includes a TheTVDB ID (`id.tvdb`) on every show and every episode — confirmed 100% coverage across a real 740-show export, 0% IMDB coverage (that field is always null). It also nests full watch history per show (`seasons[].episodes[].is_watched` / `watched_at` / `rewatch_count`), so no join against the GDPR CSVs is needed.
+- TVMaze's `GET /lookup/shows?thetvdb=<id>` resolves a TVDB ID to an exact TVMaze show, verified against real data with zero ambiguity (no fuzzy scoring needed for matched shows).
+
 **Requirements:**
-- An import route/page (protected, admin-only or self-serve from settings) that accepts a JSON or CSV export file.
-- Parser that maps TV Time show identifiers to TVMaze show IDs. Ideally via IMDB or TMDB IDs if the export includes them; fallback to title + year matching with a manual review step for ambiguous matches.
+- An import route/page (protected, admin-only or self-serve from settings) that accepts the Chrome extension's JSON export.
+- Matching, per show: call TVMaze `/lookup/shows?thetvdb=<id>` using the export's `id.tvdb`. If that returns a result, it's an exact match — no fuzzy logic needed. If it returns nothing (show not in TVMaze, or ID drift), fall back to title (+ year, if derivable from air dates) search via `/singlesearch/shows`, flagged for manual review if the result is uncertain.
+- Respect TVMaze's rate limit (20 requests / 10 seconds) with simple throttling/backoff across the ~700+ lookup calls a full import makes.
 - For each matched show:
   - Create `tracked_shows` row.
   - For each watched episode in the export, create a `watched_episodes` row with:
@@ -361,6 +367,7 @@ Accessible from a small gear icon (placement TBD in implementation - probably na
     - `watch_count` from the export's watch count (default 1).
 - Report a summary at the end: X shows imported, Y episodes imported, Z shows requiring manual matching.
 - Idempotent: re-running the import should not duplicate records.
+- GDPR export retained only as a fallback cross-check (e.g. if a user's browser session lapsed mid-export and the extension file is incomplete), not as the primary source.
 
 **Fallback plan if password reset issues prevent export:**
 If we can't get the export, the app still functions - users just start fresh. TVmaze is also building its own TV Time importer (announced July 2026); if that ships and produces a public data format, we can piggyback on their show-ID mapping work.
@@ -378,6 +385,7 @@ Deferred features, roughly prioritized:
 5. **Watch List layout toggle** - grid/poster view alternative to the current list view.
 6. **Custom lists** - user-created collections of shows (e.g. Comfort rewatches, To try).
 7. **Watched-section auto-expiry** - cap the Watched section at N days rather than growing indefinitely.
+8. **PREMIERE badge** - a distinct badge (alongside the existing LATEST/NEW) for a season/series premiere, e.g. Silo S03E01 dropping - not currently modeled; today it would just show as NEW (season number increased since last watched) if the show was previously watched, or nothing distinguishing at all for a true series premiere.
 
 ---
 

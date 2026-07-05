@@ -1,6 +1,11 @@
 import { Badge } from "./Badge";
 
-// "Watch Later" / "Not Started" style plain label vs. the "Watch Next" pill label.
+// "Watch Later" / "Not Started" style plain label vs. the "Watch Next" pill
+// label. Only ever a bottom margin/padding, matching ShowCard's own `mb-2` -
+// the gap above a label comes entirely from the previous section's last
+// card already having that same mb-2, so adding more space on the label's
+// own top would double it up; this keeps every gap in the list, header or
+// not, the same size.
 export function SectionLabel({
   children,
   variant = "plain",
@@ -10,7 +15,7 @@ export function SectionLabel({
 }) {
   if (variant === "pill") {
     return (
-      <div className="my-1.5 flex justify-center">
+      <div className="mb-2 flex justify-center">
         <Badge variant="accent-soft" uppercase>
           {children}
         </Badge>
@@ -19,7 +24,7 @@ export function SectionLabel({
   }
   return (
     <div
-      className="px-1 py-2 text-center text-xs font-extrabold uppercase tracking-wide"
+      className="px-1 pb-2 text-center text-xs font-extrabold uppercase tracking-wide"
       style={{ color: "var(--color-text-secondary)" }}
     >
       {children}

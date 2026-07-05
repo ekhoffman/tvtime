@@ -1,21 +1,276 @@
-import { cache } from "react";
-import type { CastMember, Season, Show } from "@/lib/data/types";
-import { getCastMock, getSeasonsMock, getShowMock } from "@/lib/mock/shows.mock";
+"use server";
 
-// Phase 1: mock-backed. Phase 3(c) replaces these with real Supabase-backed
-// lookups (and adds `ensureShowCached` for the TVMaze write-through) with the same signatures.
-// `getShowDetail`/`getSeasons` are wrapped in React's `cache()` since both are
-// currently called independently from the show-detail layout and its nested
-// page - deduping repeated same-argument calls within one request render pass
-// now avoids real duplicate DB round-trips once these become live queries.
+import { cache } from "react";
+import type { CastMember, Episode, EpisodeWithWatchState, Season, Show } from "@/lib/data/types";
+import { createClient } from "@/lib/supabase/server";
+import { getShowFull, searchShows, type TvMazeShowFull } from "@/lib/tvmaze/client";
+
+const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function stripHtml(html: string | null): string {
+  return (html ?? "").replace(/<[^>]+>/g, "");
+}
+
+// TVMaze sometimes sends "" instead of null for a date field (seen on e.g.
+// Firefly's episode airdates) - Postgres date columns reject "" outright.
+function toDateOrNull(value: string | null | undefined): string | null {
+  return value || null;
+}
+
+// Format/franchise shows (Taskmaster, Bake Off, Big Brother, ...) are
+// licensed to multiple countries, and TVMaze often lists the local version
+// under the exact same bare name as the original with no qualifier (e.g.
+// Taskmaster AU is just "Taskmaster" - confirmed by hand earlier when this
+// exact show was first tracked). Only append " (AU)"-style disambiguation
+// when another TVMaze show genuinely shares this exact name - real one-off
+// shows are left untouched, so this never adds noise for the common case.
+async function resolveDisplayName(full: TvMazeShowFull): Promise<string> {
+  const countryCode = full.network?.country?.code ?? full.webChannel?.country?.code;
+  if (!countryCode) return full.name;
+
+  const matches = await searchShows(full.name);
+  const hasCollision = matches.some((m) => m.id !== full.id && m.name.toLowerCase() === full.name.toLowerCase());
+  return hasCollision ? `${full.name} (${countryCode})` : full.name;
+}
+
+// First fetch of any show triggers a full TVMaze fetch (show + seasons +
+// episodes + cast in one call) and caches it; later reads just hit Supabase
+// until the cache goes stale (PRD §4 caching strategy). Wrapped in React's
+// cache() and keyed only on showId (not a passed-in client) so the several
+// independent callers below - getShowDetail/getSeasons/getCastMembers can
+// all be in flight for the same show within one request - collapse into a
+// single execution instead of racing each other's cast_members delete+insert.
+export const ensureShowCached = cache(async (showId: number): Promise<void> => {
+  const supabase = await createClient();
+  const { data: cached } = await supabase.from("shows").select("tvmaze_updated_at").eq("id", showId).maybeSingle();
+
+  const isStale = !cached || Date.now() - new Date(cached.tvmaze_updated_at).getTime() > CACHE_TTL_MS;
+  if (!isStale) return;
+
+  const full = await getShowFull(showId);
+  if (!full) {
+    if (cached) return; // TVMaze hiccup or show pulled — serve what we already have
+    throw new Error(`TVMaze has no show with id ${showId}`);
+  }
+
+  const displayName = await resolveDisplayName(full);
+
+  const { error: showError } = await supabase.from("shows").upsert({
+    id: full.id,
+    name: displayName,
+    status: full.status,
+    network: full.network?.name ?? full.webChannel?.name ?? null,
+    premiered: toDateOrNull(full.premiered),
+    ended: toDateOrNull(full.ended),
+    runtime_minutes: full.averageRuntime,
+    genres: full.genres,
+    summary: stripHtml(full.summary),
+    poster_url: full.image?.original ?? full.image?.medium ?? null,
+    backdrop_url: full.image?.original ?? null,
+    tvmaze_updated_at: new Date().toISOString(),
+  });
+  if (showError) throw new Error(`Failed to cache show ${full.id}: ${showError.message}`);
+
+  const seasons = full._embedded.seasons;
+  const episodes = full.episodes;
+  const seasonIdByNumber = new Map(seasons.map((s) => [s.number, s.id]));
+
+  if (seasons.length > 0) {
+    const { error } = await supabase.from("seasons").upsert(
+      seasons.map((s) => ({
+        id: s.id,
+        show_id: full.id,
+        number: s.number,
+        // Specials excluded - they're pulled into their own Specials group
+        // rather than counted against the numbered season they aired near.
+        episode_count: episodes.filter((e) => e.season === s.number && e.type === "regular").length,
+        premiered: toDateOrNull(s.premiereDate),
+        poster_url: s.image?.original ?? s.image?.medium ?? null,
+      })),
+    );
+    if (error) throw new Error(`Failed to cache seasons for show ${full.id}: ${error.message}`);
+  }
+
+  // Episodes with no matching season entry (rare) would violate the
+  // not-null season_id FK — skip those rather than failing the whole batch.
+  const cacheableEpisodes = episodes.filter((e) => seasonIdByNumber.has(e.season));
+  if (cacheableEpisodes.length > 0) {
+    const { error } = await supabase.from("episodes").upsert(
+      cacheableEpisodes.map((e) => ({
+        id: e.id,
+        show_id: full.id,
+        season_id: seasonIdByNumber.get(e.season),
+        season_number: e.season,
+        episode_number: e.number,
+        name: e.name,
+        summary: stripHtml(e.summary),
+        airdate: toDateOrNull(e.airdate),
+        runtime_minutes: e.runtime,
+        image_url: e.image?.original ?? e.image?.medium ?? null,
+        type: e.type,
+        tvmaze_updated_at: new Date().toISOString(),
+      })),
+    );
+    if (error) throw new Error(`Failed to cache episodes for show ${full.id}: ${error.message}`);
+  }
+
+  // No stable TVMaze id for a cast credit, so refresh by replacing wholesale.
+  await supabase.from("cast_members").delete().eq("show_id", full.id);
+  const cast = full._embedded.cast;
+  if (cast.length > 0) {
+    const { error } = await supabase.from("cast_members").insert(
+      cast.map((c, index) => ({
+        show_id: full.id,
+        person_name: c.person.name,
+        character_name: c.character.name,
+        image_url: c.person.image?.medium ?? null,
+        sort_order: index,
+      })),
+    );
+    if (error) throw new Error(`Failed to cache cast for show ${full.id}: ${error.message}`);
+  }
+});
+
 export const getShowDetail = cache(async (showId: number): Promise<Show | null> => {
-  return getShowMock(showId);
+  const supabase = await createClient();
+  await ensureShowCached(showId);
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  // watched_episodes now carries show_id directly, so this no longer depends
+  // on the episode ids fetched below - all five queries run concurrently
+  // instead of watchedCount waiting on a prior round trip. Both episode
+  // counts are filtered to type="regular" - specials don't count toward
+  // progress (TV Time didn't count them either, and TVMaze itself excludes
+  // them from an episode's "position" in a season).
+  const [{ data: show }, { count: seasonsCount }, { data: tracked }, { count: totalEpisodes }, { count: watchedCount }] = await Promise.all([
+    supabase.from("shows").select("*").eq("id", showId).maybeSingle(),
+    supabase.from("seasons").select("id", { count: "exact", head: true }).eq("show_id", showId),
+    user
+      ? supabase.from("tracked_shows").select("id").eq("user_id", user.id).eq("show_id", showId).is("removed_at", null).maybeSingle()
+      : Promise.resolve({ data: null }),
+    supabase.from("episodes").select("id", { count: "exact", head: true }).eq("show_id", showId).eq("type", "regular"),
+    user
+      ? supabase
+          .from("watched_episodes")
+          .select("id, episodes!inner(type)", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .eq("show_id", showId)
+          .eq("episodes.type", "regular")
+      : Promise.resolve({ count: 0 }),
+  ]);
+
+  if (!show) return null;
+
+  return {
+    id: show.id,
+    name: show.name,
+    posterUrl: show.poster_url ?? undefined,
+    network: show.network ?? undefined,
+    year: show.premiered ? show.premiered.slice(0, 4) : undefined,
+    status: show.status,
+    premiered: show.premiered ?? "",
+    seasonsCount: seasonsCount ?? 0,
+    genres: show.genres ?? [],
+    summary: show.summary ?? "",
+    runtimeMinutes: show.runtime_minutes ?? 0,
+    backdropUrl: show.backdrop_url ?? undefined,
+    watchStatus: tracked ? "Watching" : "Not Watching",
+    progressPercent: totalEpisodes ? Math.round(((watchedCount ?? 0) / totalEpisodes) * 100) : 0,
+  };
 });
 
 export async function getCastMembers(showId: number): Promise<CastMember[]> {
-  return getCastMock(showId);
+  const supabase = await createClient();
+  await ensureShowCached(showId);
+
+  const { data } = await supabase.from("cast_members").select("*").eq("show_id", showId).order("sort_order");
+
+  return (data ?? []).map((c) => ({
+    id: c.id,
+    name: c.person_name,
+    character: c.character_name,
+    imageUrl: c.image_url ?? undefined,
+  }));
 }
 
 export const getSeasons = cache(async (showId: number): Promise<Season[]> => {
-  return getSeasonsMock(showId);
+  const supabase = await createClient();
+  await ensureShowCached(showId);
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  // watched_episodes now carries show_id directly, so this no longer depends
+  // on episodeRows below - runs concurrently with the season/episode fetch
+  // instead of waiting on it first.
+  const [{ data: seasonRows }, { data: episodeRows }, { data: watched }] = await Promise.all([
+    supabase.from("seasons").select("*").eq("show_id", showId).order("number"),
+    supabase.from("episodes").select("*").eq("show_id", showId).order("season_number").order("episode_number"),
+    user
+      ? supabase.from("watched_episodes").select("episode_id, watched_at, watch_count").eq("user_id", user.id).eq("show_id", showId)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const watchedById = new Map<number, { watched_at: string; watch_count: number }>();
+  for (const w of watched ?? []) watchedById.set(w.episode_id, w);
+
+  function toEpisode(e: NonNullable<typeof episodeRows>[number]): EpisodeWithWatchState {
+    const watched = watchedById.get(e.id);
+    const base: Episode = {
+      id: e.id,
+      showId: e.show_id,
+      seasonId: e.season_id,
+      seasonNumber: e.season_number,
+      episodeNumber: e.episode_number,
+      name: e.name,
+      summary: e.summary ?? "",
+      airdate: e.airdate ?? "",
+      imageUrl: e.image_url ?? undefined,
+      isSpecial: e.type !== "regular",
+    };
+    return { ...base, watched: Boolean(watched), watchCount: watched?.watch_count ?? 0 };
+  }
+
+  const highestSeasonNumber = Math.max(0, ...(seasonRows ?? []).map((s) => s.number));
+
+  const seasons: Season[] = (seasonRows ?? []).map((s) => {
+    // Specials keep whatever real season TVMaze happened to log them under,
+    // but they're excluded here and collected into their own group below -
+    // matching TV Time's "own collapsed section" behavior, not mixed in.
+    const episodes = (episodeRows ?? []).filter((e) => e.season_id === s.id && e.type === "regular").map(toEpisode);
+    return {
+      id: s.id,
+      showId: s.show_id,
+      number: s.number,
+      episodeCount: s.episode_count,
+      watchedCount: episodes.filter((e) => e.watched).length,
+      expanded: s.number === highestSeasonNumber,
+      isSpecials: false,
+      episodes,
+    };
+  });
+
+  const specialEpisodes = (episodeRows ?? [])
+    .filter((e) => e.type !== "regular")
+    .map(toEpisode)
+    .sort((a, b) => a.airdate.localeCompare(b.airdate));
+
+  if (specialEpisodes.length > 0) {
+    seasons.push({
+      id: -1,
+      showId,
+      number: highestSeasonNumber + 1,
+      episodeCount: specialEpisodes.length,
+      watchedCount: specialEpisodes.filter((e) => e.watched).length,
+      expanded: false,
+      isSpecials: true,
+      episodes: specialEpisodes,
+    });
+  }
+
+  return seasons;
 });

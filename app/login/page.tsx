@@ -1,10 +1,33 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setPending(true);
+
+    const supabase = createClient();
+    const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+
+    if (signInError) {
+      setError(signInError.message);
+      setPending(false);
+      return;
+    }
+
+    router.replace("/");
+    router.refresh();
+  }
 
   return (
     <div className="flex h-full flex-col justify-center px-7" style={{ background: "var(--color-bg)" }}>
@@ -24,12 +47,7 @@ export default function LoginPage() {
         TV Time(travel)
       </h1>
 
-      <form
-        className="flex flex-col"
-        onSubmit={(e) => {
-          e.preventDefault();
-        }}
-      >
+      <form className="flex flex-col" onSubmit={handleSubmit}>
         <label className="mb-3.5 flex flex-col gap-1">
           <span className="text-xs font-bold" style={{ color: "var(--color-text-secondary)" }}>
             Email
@@ -56,12 +74,19 @@ export default function LoginPage() {
           />
         </label>
 
+        {error && (
+          <p className="mb-3.5 text-[13px] font-semibold" style={{ color: "var(--color-destructive)" }}>
+            {error}
+          </p>
+        )}
+
         <button
           type="submit"
-          className="rounded-full py-3.5 text-center text-[15px] font-extrabold text-white"
+          disabled={pending}
+          className="rounded-full py-3.5 text-center text-[15px] font-extrabold text-white disabled:opacity-60"
           style={{ background: "var(--color-accent)" }}
         >
-          Sign In
+          {pending ? "Signing In…" : "Sign In"}
         </button>
       </form>
 

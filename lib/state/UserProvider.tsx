@@ -1,23 +1,29 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext } from "react";
 import type { UserProfile } from "@/lib/data/types";
 
 type UserContextValue = {
   email: string;
-  setEmail: (email: string) => void;
+  pendingEmail?: string;
 };
 
 const UserContext = createContext<UserContextValue | null>(null);
 
 // Shared so the avatar's initial (TabsChrome) and the Settings page's editable
-// email row stay in sync, the same way WatchListStoreProvider keeps the Watch
-// List and Episode Sheet in sync. Phase 1: in-memory only, seeded once from
-// the mock user record fetched in the root layout. Phase 4 persists writes
-// through to the real Supabase user record too, without changing this API.
+// email row read the same value, the same way WatchListStoreProvider keeps
+// the Watch List and Episode Sheet in sync. Seeded once per request from the
+// real Supabase auth user fetched in the root layout — email changes go
+// through supabase.auth.updateUser() directly (see EditableEmailRow) and
+// only take effect (and thus appear here as `email`) after the user confirms
+// via the emailed link and the layout re-fetches on next load; `pendingEmail`
+// reflects Supabase's own `new_email` field in the meantime.
 export function UserProvider({ initial, children }: { initial: UserProfile; children: React.ReactNode }) {
-  const [email, setEmail] = useState(initial.email);
-  return <UserContext.Provider value={{ email, setEmail }}>{children}</UserContext.Provider>;
+  return (
+    <UserContext.Provider value={{ email: initial.email, pendingEmail: initial.pendingEmail }}>
+      {children}
+    </UserContext.Provider>
+  );
 }
 
 export function useUser() {

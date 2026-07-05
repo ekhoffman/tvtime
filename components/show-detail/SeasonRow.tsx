@@ -38,7 +38,7 @@ export function SeasonRow({
           </svg>
         </button>
         <span className="flex-1 text-[15px] font-extrabold" style={{ color: "var(--color-text-primary)" }}>
-          Season {season.number}
+          {season.isSpecials ? "Specials" : `Season ${season.number}`}
         </span>
         <span className="font-mono text-xs font-semibold" style={{ color: "var(--color-text-secondary)" }}>
           {season.watchedCount}/{season.episodeCount}

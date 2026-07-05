@@ -4,6 +4,11 @@ import { useState } from "react";
 import { RewatchModal } from "@/components/ui/RewatchModal";
 import { SeasonRow } from "./SeasonRow";
 import { resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
+import {
+  incrementRewatch as incrementRewatchAction,
+  markEpisodeWatched,
+  unmarkEpisodeWatched,
+} from "@/lib/data/watch-list-actions";
 import type { Season } from "@/lib/data/types";
 
 type RewatchTarget = {
@@ -74,7 +79,10 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
       return;
     }
 
-    // Not tracked by the store at all - local-only, same as before.
+    // Not tracked by the store at all - true for every special (they're
+    // never a live/queued Watch List card) and for any other episode outside
+    // the store's knowledge. Updated locally and persisted directly here,
+    // rather than through the store, since it has nothing to reconcile.
     setSeasons((prev) =>
       prev.map((s, i) =>
         i === seasonIndex
@@ -86,6 +94,7 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
           : s
       )
     );
+    markEpisodeWatched(episodeId, resolved.showId).catch((err) => console.error("Failed to persist watched episode", err));
   }
 
   function closeRewatch() {
@@ -96,6 +105,23 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
     if (!rewatchTarget) return;
     if (rewatchTarget.storeWatchedIndex !== undefined) {
       store.incrementRewatch(rewatchTarget.storeWatchedIndex);
+      closeRewatch();
+      return;
+    }
+
+    // Local-only (e.g. a special, never a store-tracked live/queued card) -
+    // same persist-directly approach as handleEpisodeCheckmark above.
+    const { seasonIndex, episodeId } = rewatchTarget;
+    if (episodeId !== undefined) {
+      const resolved = resolvedSeasons[seasonIndex];
+      setSeasons((prev) =>
+        prev.map((s, i) =>
+          i === seasonIndex
+            ? { ...s, episodes: s.episodes.map((e) => (e.id === episodeId ? { ...e, watchCount: e.watchCount + 1 } : e)) }
+            : s
+        )
+      );
+      incrementRewatchAction(episodeId, resolved.showId).catch((err) => console.error("Failed to persist rewatch", err));
     }
     closeRewatch();
   }
@@ -115,6 +141,8 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
         const episodeIds = new Set(resolved.episodes.map((e) => e.id));
         store.unwatchSeason(resolved.showId, episodeIds);
       }
+    } else {
+      unmarkEpisodeWatched(episodeId).catch((err) => console.error("Failed to persist unwatched episode", err));
     }
 
     setSeasons((prev) =>

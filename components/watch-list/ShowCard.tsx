@@ -3,9 +3,9 @@
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/Badge";
 import { Checkmark } from "@/components/ui/Checkmark";
-import { PosterPlaceholder } from "@/components/ui/PosterPlaceholder";
+import { Poster } from "@/components/ui/Poster";
 import { ShowBadge } from "@/components/ui/ShowBadge";
-import { episodeCode } from "@/lib/mock/format";
+import { episodeCode } from "@/lib/format";
 import type { WatchListCard } from "@/lib/data/types";
 
 export function ShowCard({
@@ -33,7 +33,7 @@ export function ShowCard({
         }}
         className="flex flex-1 cursor-pointer items-center gap-3 min-w-0"
       >
-        <PosterPlaceholder label="POSTER" className="h-20 w-14 rounded-thumb" />
+        <Poster src={show.posterUrl} alt={show.name} label="POSTER" className="h-20 w-14 rounded-thumb" sizes="56px" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <ShowBadge showId={show.id} name={show.name} />
@@ -45,7 +45,7 @@ export function ShowCard({
             </span>
             {upcomingEpisodes.length > 0 && <Badge variant="accent-soft">+{upcomingEpisodes.length}</Badge>}
           </div>
-          <span className="truncate text-[15px] font-extrabold" style={{ color: "var(--color-text-primary)" }}>
+          <span className="min-w-0 truncate text-[15px] font-extrabold" style={{ color: "var(--color-text-primary)" }}>
             {episode.name}
           </span>
         </div>

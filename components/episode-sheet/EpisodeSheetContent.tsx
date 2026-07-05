@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
-import { PosterPlaceholder } from "@/components/ui/PosterPlaceholder";
+import { Poster } from "@/components/ui/Poster";
 import { RewatchModal } from "@/components/ui/RewatchModal";
 import { ShowBadge } from "@/components/ui/ShowBadge";
 import { DotsCarousel } from "./DotsCarousel";
-import { episodeCode } from "@/lib/mock/format";
-import { getAdjacentEpisodeIds } from "@/lib/data/episodes";
+import { episodeCode } from "@/lib/format";
+import { getAdjacentEpisodeIds } from "@/lib/data/episode-utils";
 import { useWatchListStore } from "@/lib/state/WatchListStore";
 import type { EpisodeDetail } from "@/lib/data/types";
 
@@ -105,7 +105,7 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
       <DotsCarousel count={episode.seasonEpisodeIds.length} activeIndex={activeIndex} />
 
       <div className="relative h-[220px] shrink-0">
-        <PosterPlaceholder label="EPISODE STILL" className="h-full w-full" />
+        <Poster src={episode.imageUrl} alt={episode.name} label="EPISODE STILL" className="h-full w-full" sizes="100vw" />
         <div
           className="absolute inset-0"
           style={{ background: "linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0) 55%)" }}
@@ -145,9 +145,11 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
             href={store.isShowTracked(episode.showId) ? `/show/${episode.showId}/episodes` : `/show/${episode.showId}`}
             className="w-fit whitespace-nowrap"
           />
-          <span className="font-mono text-[13px] text-white/85">
-            {episodeCode(episode.seasonNumber, episode.episodeNumber)}
-          </span>
+          {!episode.isSpecial && (
+            <span className="font-mono text-[13px] text-white/85">
+              {episodeCode(episode.seasonNumber, episode.episodeNumber)}
+            </span>
+          )}
           <span className="text-2xl font-black text-white">{episode.name}</span>
         </div>
       </div>

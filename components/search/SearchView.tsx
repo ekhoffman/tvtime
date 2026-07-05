@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { SearchResultRow } from "./SearchResultRow";
+import { SearchResultSkeleton } from "./SearchResultSkeleton";
 import { SectionLabel } from "@/components/ui/SectionLabel";
 import { searchShows } from "@/lib/data/search";
 import { getPopularShows } from "@/lib/data/popular-shows";
@@ -14,16 +15,37 @@ export function SearchView() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [popularShows, setPopularShows] = useState<SearchResult[]>([]);
+  // The query `results` actually corresponds to - lets the render below tell
+  // "haven't searched this query yet (still typing/debouncing/in flight)"
+  // apart from "confirmed zero results", instead of the leftover `results`
+  // from the previous completed search reading as a false "No shows found"
+  // for whatever's been typed since.
+  const [resultsQuery, setResultsQuery] = useState("");
 
   useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+
     let active = true;
-    searchShows(query).then((r) => {
-      if (active) setResults(r);
-    });
+    // Debounced: searchShows now hits TVMaze's real (rate-limited) API rather
+    // than filtering an in-memory mock, so firing on every keystroke risks
+    // spamming requests for a single search.
+    const timeout = setTimeout(() => {
+      searchShows(query).then((r) => {
+        if (active) {
+          setResults(r);
+          setResultsQuery(trimmed);
+        }
+      });
+    }, 300);
     return () => {
       active = false;
+      clearTimeout(timeout);
     };
   }, [query]);
+
+  const trimmedQuery = query.trim();
+  const searching = trimmedQuery !== "" && trimmedQuery !== resultsQuery;
 
   useEffect(() => {
     let active = true;
@@ -35,14 +57,24 @@ export function SearchView() {
     };
   }, []);
 
-  // Marking a show tracked from Search actually adds it to the Watch List
-  // (Not Started, starting at its first unwatched episode) rather than just
-  // flipping the button's own display state, the same way Show Detail's
-  // Watching toggle does - findResumePoint naturally resolves to episode 1
-  // for a show with no watch history yet, so no special-casing is needed.
-  async function handleTrack(result: SearchResult) {
-    setResults((prev) => prev.map((r) => (r.id === result.id ? { ...r, tracked: true } : r)));
-    setPopularShows((prev) => prev.map((r) => (r.id === result.id ? { ...r, tracked: true } : r)));
+  function setTrackedFlag(id: number, tracked: boolean) {
+    setResults((prev) => prev.map((r) => (r.id === id ? { ...r, tracked } : r)));
+    setPopularShows((prev) => prev.map((r) => (r.id === id ? { ...r, tracked } : r)));
+  }
+
+  // Toggling tracked from Search mirrors Show Detail's Watching toggle:
+  // tracking adds the show to the Watch List (Not Started, starting at its
+  // first unwatched episode - findResumePoint naturally resolves to episode 1
+  // for a show with no watch history yet), untracking removes it the same
+  // way the overflow menu's Remove action does.
+  async function handleToggleTracked(result: SearchResult) {
+    if (result.tracked) {
+      setTrackedFlag(result.id, false);
+      store.removeShowFromActive(result.id);
+      return;
+    }
+
+    setTrackedFlag(result.id, true);
     const seasons = await getSeasons(result.id);
     const resume = findResumePoint(seasons, store);
     if (resume) {
@@ -72,12 +104,18 @@ export function SearchView() {
       </div>
 
       <div className="px-5 pb-10 pt-3.5">
-        {query.trim() === "" ? (
+        {trimmedQuery === "" ? (
           <>
             <SectionLabel>Popular Shows</SectionLabel>
             {popularShows.map((result) => (
-              <SearchResultRow key={result.id} result={result} onTrack={() => handleTrack(result)} />
+              <SearchResultRow key={result.id} result={result} onToggleTracked={() => handleToggleTracked(result)} />
             ))}
+          </>
+        ) : searching ? (
+          <>
+            <SearchResultSkeleton />
+            <SearchResultSkeleton />
+            <SearchResultSkeleton />
           </>
         ) : results.length === 0 ? (
           <p className="mt-8 text-center text-sm" style={{ color: "var(--color-text-secondary)" }}>
@@ -85,7 +123,7 @@ export function SearchView() {
           </p>
         ) : (
           results.map((result) => (
-            <SearchResultRow key={result.id} result={result} onTrack={() => handleTrack(result)} />
+            <SearchResultRow key={result.id} result={result} onToggleTracked={() => handleToggleTracked(result)} />
           ))
         )}
       </div>

@@ -6,7 +6,6 @@ import { WatchListStoreProvider } from "@/lib/state/WatchListStore";
 import { UserProvider } from "@/lib/state/UserProvider";
 import { getWatchListSections } from "@/lib/data/watch-list";
 import { getUser } from "@/lib/data/user";
-import { DEV_USER_ID } from "@/lib/data/dev-user";
 import "./globals.css";
 
 const figtree = Figtree({
@@ -37,10 +36,7 @@ export default async function RootLayout({
   // Sheet - mounted simultaneously, since the sheet is a modal over the still-
   // mounted Watch List - share one live copy of this data instead of each
   // holding its own disconnected snapshot.
-  const [watchListSections, user] = await Promise.all([
-    getWatchListSections(DEV_USER_ID),
-    getUser(DEV_USER_ID),
-  ]);
+  const [watchListSections, user] = await Promise.all([getWatchListSections(), getUser()]);
 
   return (
     <html lang="en" className={`${figtree.variable} ${jetBrainsMono.variable} h-full antialiased`}>

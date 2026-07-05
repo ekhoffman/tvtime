@@ -9,14 +9,27 @@ import type {
   WatchListCard,
   WatchListSections,
 } from "@/lib/data/types";
+import {
+  getMoreWatchedEpisodes,
+  incrementRewatch as incrementRewatchAction,
+  markEpisodeWatched,
+  markSeasonWatched as markSeasonWatchedAction,
+  trackShow,
+  unmarkEpisodeWatched,
+  untrackShow,
+  unwatchSeason as unwatchSeasonAction,
+} from "@/lib/data/watch-list-actions";
 
-export type SectionKey = keyof WatchListSections;
+export type SectionKey = "watched" | "watchNext" | "watchLater" | "notStarted";
 
 const LIVE_SECTIONS: SectionKey[] = ["watchNext", "watchLater", "notStarted"];
 
-// <0 if `a` airs before `b`, >0 if after, 0 if equal.
+// <0 if `a` airs before `b`, >0 if after, 0 if equal. episodeNumber is only
+// ever null for specials, which never reach the store (excluded upstream in
+// getWatchListSections) - the ?? 0 here is just to satisfy the wider Episode
+// type, not a real code path.
 function compareEpisodeOrder(a: Episode, b: Episode): number {
-  return a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber;
+  return a.seasonNumber - b.seasonNumber || (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0);
 }
 
 // Marking an unwatched card watched isn't a simple relocation: it logs a history
@@ -269,6 +282,10 @@ export type WatchListStoreValue = {
   removeShowFromActive: (showId: number) => void;
   /** Restores a show as a fresh Not Started card at the given resume point. */
   addShowToNotStarted: (show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[]) => void;
+  /** Fetches and prepends the next-older page of watched episodes (see
+   *  `sections.hasMoreWatched`). No-op while already loading. */
+  loadMoreWatched: () => void;
+  loadingMoreWatched: boolean;
 };
 
 // Some episodes (e.g. a show's current Watch List card, or one queued behind
@@ -307,7 +324,10 @@ export function findResumePoint(
   const episodes = seasons
     .map((season) => resolveSeason(season, store))
     .flatMap((season) => season.episodes)
-    .sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber);
+    // Specials are excluded from the Watch List entirely - never eligible as
+    // a resume point (the first unwatched episode to surface when tracking).
+    .filter((e) => !e.isSpecial)
+    .sort((a, b) => a.seasonNumber - b.seasonNumber || (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0));
   const index = episodes.findIndex((e) => !e.watched);
   if (index === -1) return null;
   return { episode: episodes[index], upcoming: episodes.slice(index + 1) };
@@ -327,6 +347,7 @@ export function WatchListStoreProvider({
   children: React.ReactNode;
 }) {
   const [sections, setSections] = useState(initial);
+  const [loadingMoreWatched, setLoadingMoreWatched] = useState(false);
 
   function findLiveCard(episodeId: number): { section: SectionKey; index: number } | null {
     for (const key of LIVE_SECTIONS) {
@@ -360,14 +381,19 @@ export function WatchListStoreProvider({
     const current = sections[section][index];
     const nextEpisodeId = current.upcomingEpisodes.length > 0 ? current.upcomingEpisodes[0].id : null;
     setSections((prev) => advanceEpisode(prev, section, index));
+    markEpisodeWatched(current.episode.id, current.show.id).catch((err) => console.error("Failed to persist watched episode", err));
     return nextEpisodeId;
   }
 
   function markQueuedWatched(location: QueuedLocation) {
+    const card = sections[location.section][location.cardIndex];
+    const episodeId = card.upcomingEpisodes[location.queueIndex].id;
     setSections((prev) => markQueuedEpisodeWatched(prev, location));
+    markEpisodeWatched(episodeId, card.show.id).catch((err) => console.error("Failed to persist watched episode", err));
   }
 
   function incrementRewatch(watchedIndex: number) {
+    const watchedCard = sections.watched[watchedIndex];
     setSections((prev) => {
       const card = prev.watched[watchedIndex];
       const updated = { ...card, watchCount: card.watchCount + 1 };
@@ -375,26 +401,44 @@ export function WatchListStoreProvider({
       list[watchedIndex] = updated;
       return { ...prev, watched: list };
     });
+    incrementRewatchAction(watchedCard.episode.id, watchedCard.show.id).catch((err) => console.error("Failed to persist rewatch", err));
   }
 
   function markUnwatched(watchedIndex: number) {
+    const episodeId = sections.watched[watchedIndex].episode.id;
     setSections((prev) => unwatchEpisode(prev, watchedIndex));
+    unmarkEpisodeWatched(episodeId).catch((err) => console.error("Failed to persist unwatched episode", err));
   }
 
   function markSeasonWatched(showId: number, episodeIds: Set<number>) {
     setSections((prev) => markSeasonWatchedInSections(prev, showId, episodeIds));
+    markSeasonWatchedAction(showId, Array.from(episodeIds)).catch((err) => console.error("Failed to persist season watched", err));
   }
 
   function unwatchSeason(showId: number, episodeIds: Set<number>) {
     setSections((prev) => unwatchSeasonInSections(prev, showId, episodeIds));
+    unwatchSeasonAction(Array.from(episodeIds)).catch((err) => console.error("Failed to persist season unwatched", err));
   }
 
   function removeShowFromActive(showId: number) {
     setSections((prev) => removeShowFromActiveSections(prev, showId));
+    untrackShow(showId).catch((err) => console.error("Failed to persist untrack", err));
   }
 
   function addShowToNotStarted(show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[]) {
     setSections((prev) => addToNotStartedSection(prev, show, episode, upcomingEpisodes));
+    trackShow(show.id).catch((err) => console.error("Failed to persist track", err));
+  }
+
+  function loadMoreWatched() {
+    if (loadingMoreWatched) return;
+    setLoadingMoreWatched(true);
+    getMoreWatchedEpisodes(sections.watched.length)
+      .then(({ cards, hasMore }) => {
+        setSections((prev) => ({ ...prev, watched: [...cards, ...prev.watched], hasMoreWatched: hasMore }));
+      })
+      .catch((err) => console.error("Failed to load more watched episodes", err))
+      .finally(() => setLoadingMoreWatched(false));
   }
 
   const value: WatchListStoreValue = {
@@ -411,6 +455,8 @@ export function WatchListStoreProvider({
     unwatchSeason,
     removeShowFromActive,
     addShowToNotStarted,
+    loadMoreWatched,
+    loadingMoreWatched,
   };
 
   return <WatchListStoreContext.Provider value={value}>{children}</WatchListStoreContext.Provider>;
