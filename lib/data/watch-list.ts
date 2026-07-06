@@ -118,6 +118,76 @@ export function toShowSummary(show: {
   };
 }
 
+// Shared by getWatchListSections (initial page, loadedCount 0) and
+// getMoreWatchedEpisodes ("Show more", loadedCount = however many are
+// already shown) - having both call the exact same query, rather than two
+// independently-written queries that both paginate "the same" list, is what
+// guarantees they can't drift apart and produce overlapping/duplicate pages.
+// Deliberately unscoped by current tracking status: per the PRD, a show's
+// watch history persists in this section indefinitely, even after the show
+// is untracked (untracking is a soft-delete specifically to preserve it).
+export async function fetchWatchedPage(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  loadedCount: number,
+): Promise<{ cards: WatchListCard[]; hasMore: boolean }> {
+  // !inner (not a plain embed) so the type="regular" filter below can apply
+  // to the joined episodes row - a watched special should never resurface
+  // here, same as it never enters the Watch List in the first place.
+  const { data, error } = await supabase
+    .from("watched_episodes")
+    .select(
+      "watched_at, watch_count, episode:episodes!inner(id, show_id, season_id, season_number, episode_number, name, summary, airdate, image_url, type, show:shows(id, name, poster_url, network, premiered))",
+    )
+    .eq("user_id", userId)
+    .eq("episode.type", "regular")
+    .order("watched_at", { ascending: false })
+    .range(loadedCount, loadedCount + WATCHED_PAGE_SIZE); // one extra, to detect hasMore
+  if (error) throw new Error(`Failed to load watched episodes: ${error.message}`);
+
+  const rows = data ?? [];
+  const hasMore = rows.length > WATCHED_PAGE_SIZE;
+  const page = rows.slice(0, WATCHED_PAGE_SIZE);
+
+  // Reversed to ascending (oldest-of-this-page first) to match the display
+  // order this page gets prepended into - see getWatchListSections.
+  const cards: WatchListCard[] = page.reverse().map((row) => {
+    const e = row.episode as unknown as {
+      id: number;
+      show_id: number;
+      season_id: number;
+      season_number: number;
+      episode_number: number | null;
+      name: string;
+      summary: string | null;
+      airdate: string | null;
+      image_url: string | null;
+      show: { id: number; name: string; poster_url: string | null; network: string | null; premiered: string | null };
+    };
+    return {
+      show: toShowSummary(e.show),
+      episode: {
+        id: e.id,
+        showId: e.show_id,
+        seasonId: e.season_id,
+        seasonNumber: e.season_number,
+        episodeNumber: e.episode_number,
+        name: e.name,
+        summary: e.summary ?? "",
+        airdate: e.airdate ?? "",
+        imageUrl: e.image_url ?? undefined,
+        isSpecial: false,
+      },
+      watched: true,
+      watchCount: row.watch_count,
+      upcomingEpisodes: [],
+      badge: null,
+    };
+  });
+
+  return { cards, hasMore };
+}
+
 // Real Supabase-backed implementation of PRD §5.1's section rules: Watched
 // (every watched episode, most recent first), Watch Next (actively-watching
 // shows - a watched episode within `watched_section_days` - ordered by that
@@ -142,33 +212,52 @@ export async function getWatchListSections(): Promise<WatchListSections> {
   ]);
   const watchedSectionDays = settings?.watched_section_days ?? DEFAULT_WATCHED_SECTION_DAYS;
 
-  if (!tracked || tracked.length === 0) return empty;
+  const showIds = (tracked ?? []).map((t) => t.show_id);
+  const addedAtByShow = new Map((tracked ?? []).map((t) => [t.show_id, t.added_at]));
 
-  const showIds = tracked.map((t) => t.show_id);
-  const addedAtByShow = new Map(tracked.map((t) => [t.show_id, t.added_at]));
-
-  const [{ data: showRows }, episodeRows, watchedRows] = await Promise.all([
-    supabase.from("shows").select("id, name, poster_url, network, premiered, status").in("id", showIds),
-    fetchAllRows((from, to, withCount) =>
-      supabase
-        .from("episodes")
-        .select("*", withCount ? { count: "exact" } : undefined)
-        .in("show_id", showIds)
-        .order("id")
-        .range(from, to),
-    ),
-    // Every watched row for the user, not filtered to this batch of episode
-    // ids - avoids building a potentially enormous .in() filter (thousands
-    // of ids serialized into the URL) on top of the same pagination need.
-    fetchAllRows((from, to, withCount) =>
-      supabase
-        .from("watched_episodes")
-        .select("episode_id, watched_at, watch_count", withCount ? { count: "exact" } : undefined)
-        .eq("user_id", user.id)
-        .order("episode_id")
-        .range(from, to),
-    ),
+  // The Watched section's initial page is fetched via fetchWatchedPage - the
+  // same targeted query "Show more" uses - rather than computed from the
+  // tracked-shows-scoped fetch below, so a since-untracked show's history
+  // (which persists per PRD - untracking is a soft-delete specifically to
+  // preserve it) isn't silently dropped just because that show's episodes
+  // aren't otherwise fetched here, and so the two "pages" of Watched
+  // literally can't drift out of sync with each other. Independent of
+  // whether the user has any currently-tracked shows at all.
+  const [watchedPage, showRows, episodeRows, watchedRows] = await Promise.all([
+    fetchWatchedPage(supabase, user.id, 0),
+    showIds.length === 0
+      ? Promise.resolve([])
+      : supabase
+          .from("shows")
+          .select("id, name, poster_url, network, premiered, status")
+          .in("id", showIds)
+          .then((r) => r.data ?? []),
+    showIds.length === 0
+      ? Promise.resolve([])
+      : fetchAllRows((from, to, withCount) =>
+          supabase
+            .from("episodes")
+            .select("*", withCount ? { count: "exact" } : undefined)
+            .in("show_id", showIds)
+            .order("id")
+            .range(from, to),
+        ),
+    // Scoped to tracked shows' own episode watch status (for the live-card
+    // classification loop below) - the Watched section itself no longer
+    // depends on this fetch, see fetchWatchedPage above.
+    showIds.length === 0
+      ? Promise.resolve([])
+      : fetchAllRows((from, to, withCount) =>
+          supabase
+            .from("watched_episodes")
+            .select("episode_id, watched_at, watch_count", withCount ? { count: "exact" } : undefined)
+            .eq("user_id", user.id)
+            .order("episode_id")
+            .range(from, to),
+        ),
   ]);
+
+  if (showIds.length === 0) return { ...empty, watched: watchedPage.cards, hasMoreWatched: watchedPage.hasMore };
 
   const watchedByEpisodeId = new Map(watchedRows.map((w) => [w.episode_id, w]));
   const showById = new Map((showRows ?? []).map((s) => [s.id, s]));
@@ -195,8 +284,7 @@ export async function getWatchListSections(): Promise<WatchListSections> {
     episodesByShow.set(e.show_id, list);
   }
 
-  const sections: WatchListSections = { watched: [], hasMoreWatched: false, watchNext: [], watchLater: [], notStarted: [] };
-  const watchedAtByEpisodeId = new Map(watchedRows.map((w) => [w.episode_id, w.watched_at]));
+  const sections: WatchListSections = { watched: watchedPage.cards, hasMoreWatched: watchedPage.hasMore, watchNext: [], watchLater: [], notStarted: [] };
   type LiveCardEntry = { card: WatchListCard; lastWatchedAt: number; isRecentPremiere: boolean; airedAt: number };
   const activeCards: LiveCardEntry[] = [];
   const laterCards: LiveCardEntry[] = [];
@@ -218,17 +306,6 @@ export async function getWatchListSections(): Promise<WatchListSections> {
     const watchedEpisodes = episodes
       .map((ep) => ({ episode: ep, watched: watchedByEpisodeId.get(ep.id) }))
       .filter((e) => e.watched !== undefined);
-
-    for (const { episode, watched } of watchedEpisodes) {
-      sections.watched.push({
-        show,
-        episode,
-        watched: true,
-        watchCount: watched!.watch_count,
-        upcomingEpisodes: [],
-        badge: null,
-      });
-    }
 
     if (watchedEpisodes.length === 0) {
       const [first, ...rest] = airedEpisodes;
@@ -278,17 +355,6 @@ export async function getWatchListSections(): Promise<WatchListSections> {
   laterCards.sort((a, b) => b.lastWatchedAt - a.lastWatchedAt);
   sections.watchNext = activeCards.map((c) => c.card);
   sections.watchLater = laterCards.map((c) => c.card);
-
-  // Newest-first temporarily, to cheaply take the most recent page - then
-  // reversed below to the display order the app actually wants (oldest at
-  // top, most recent at the bottom, right above Watch Next - see
-  // WatchListStore.tsx's advanceEpisode, which already appends new watches
-  // to the end of this array to match).
-  sections.watched.sort(
-    (a, b) => new Date(watchedAtByEpisodeId.get(b.episode.id)!).getTime() - new Date(watchedAtByEpisodeId.get(a.episode.id)!).getTime(),
-  );
-  sections.hasMoreWatched = sections.watched.length > WATCHED_PAGE_SIZE;
-  sections.watched = sections.watched.slice(0, WATCHED_PAGE_SIZE).reverse();
 
   sections.notStarted.sort((a, b) => {
     const aAdded = addedAtByShow.get(a.show.id) ?? "";
