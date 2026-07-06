@@ -5,6 +5,7 @@ import { RequireAuth } from "@/components/auth/RequireAuth";
 import { LoginPage } from "@/components/auth/LoginPage";
 import { TabsLayout } from "@/components/layout/TabsLayout";
 import { WatchListView } from "@/components/watch-list/WatchListView";
+import { SearchView } from "@/components/search/SearchView";
 import { AppProviders } from "./AppProviders";
 
 // Temporary placeholders - replaced one-for-one as each feature slice is
@@ -39,7 +40,7 @@ function AppRoutes() {
         <Route element={<AppProviders />}>
           <Route element={<TabsLayout />}>
             <Route path="/" element={<WatchListView />} />
-            <Route path="/search" element={<Placeholder label="Search" />} />
+            <Route path="/search" element={<SearchView />} />
           </Route>
           <Route path="/show/:id" element={<Placeholder label="Show Detail" />} />
           <Route path="/episode/:episodeId" element={<Placeholder label="Episode (full page)" />} />

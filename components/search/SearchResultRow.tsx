@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/Badge";
 import { Poster } from "@/components/ui/Poster";
 import type { SearchResult } from "@/lib/data/types";
@@ -25,7 +23,7 @@ export function SearchResultRow({
       style={{ background: "var(--color-card)" }}
     >
       <Link
-        href={result.tracked ? `/show/${result.id}/episodes` : `/show/${result.id}`}
+        to={result.tracked ? `/show/${result.id}/episodes` : `/show/${result.id}`}
         className="flex min-w-0 flex-1 items-center gap-3"
       >
         <Poster
