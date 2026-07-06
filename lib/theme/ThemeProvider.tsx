@@ -1,7 +1,5 @@
-"use client";
-
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
-import { setThemePreference } from "@/lib/data/settings";
+import { getThemePreference, setThemePreference } from "@/lib/data/settings";
 
 export type ThemePreference = "system" | "light" | "dark";
 
@@ -56,17 +54,11 @@ type ThemeContextValue = {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-export function ThemeProvider({
-  initialServerTheme,
-  children,
-}: {
-  /** The signed-in user's `user_settings.theme`, fetched server-side (null when logged out). */
-  initialServerTheme: ThemePreference | null;
-  children: React.ReactNode;
-}) {
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // useSyncExternalStore (not an effect + setState) since localStorage is external
-  // mutable state; getServerSnapshot pins the SSR value to "system" to match the
-  // blocking theme-init script, which is what actually prevents any visual flash.
+  // mutable state; getServerSnapshot pins the value to "system" to match the
+  // blocking theme-init script in index.html, which is what actually prevents
+  // any visual flash on load.
   const theme = useSyncExternalStore(subscribe, readStoredTheme, (): ThemePreference => "system");
   const setTheme = useCallback((next: ThemePreference) => writeTheme(next), []);
   const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
@@ -78,9 +70,12 @@ export function ThemeProvider({
   // trade for not needing to block on a network request before every paint.
   // Deliberately mount-only: a later in-session Settings change should stay
   // authoritative for this device, not get clobbered if this ever re-rendered.
+  // getThemePreference resolves to null while logged out (nothing to
+  // reconcile against yet) - fine, since this runs inside RequireAuth anyway.
   useEffect(() => {
-    if (initialServerTheme && initialServerTheme !== readStoredTheme()) syncLocal(initialServerTheme);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    getThemePreference().then((serverTheme) => {
+      if (serverTheme && serverTheme !== readStoredTheme()) syncLocal(serverTheme);
+    });
   }, []);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

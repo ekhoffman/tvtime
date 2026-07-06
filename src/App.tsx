@@ -1,15 +1,56 @@
-// Step 1 scaffold placeholder - proves the Vite + Tailwind + font toolchain
-// works end to end. Replaced with the real route tree/providers in Step 4 of
-// the Next.js -> Vite migration (see the plan for the full sequencing).
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import type { Location } from "react-router-dom";
+import { ThemeProvider } from "@/lib/theme/ThemeProvider";
+import { RequireAuth } from "@/components/auth/RequireAuth";
+import { LoginPage } from "@/components/auth/LoginPage";
+import { AppProviders } from "./AppProviders";
+
+// Temporary placeholders - replaced one-for-one as each feature slice is
+// ported (see the migration plan's Steps 5-9). Not worth real files yet
+// since they're wholesale replaced, not edited, by those steps.
+function Placeholder({ label }: { label: string }) {
+  return (
+    <div className="flex min-h-dvh items-center justify-center font-mono text-sm" style={{ color: "var(--color-text-secondary)" }}>
+      {label} - coming soon
+    </div>
+  );
+}
+
 export function App() {
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-2" style={{ background: "var(--color-bg)" }}>
-      <h1 className="text-3xl font-black" style={{ color: "var(--color-text-primary)" }}>
-        TV Time(travel)
-      </h1>
-      <p className="font-mono text-sm" style={{ color: "var(--color-text-secondary)" }}>
-        Vite scaffold OK
-      </p>
-    </div>
+    <BrowserRouter>
+      <ThemeProvider>
+        <AppRoutes />
+      </ThemeProvider>
+    </BrowserRouter>
+  );
+}
+
+function AppRoutes() {
+  const location = useLocation();
+  const backgroundLocation = (location.state as { backgroundLocation?: Location } | null)?.backgroundLocation;
+
+  return (
+    <RequireAuth>
+      <Routes location={backgroundLocation ?? location}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<AppProviders />}>
+          <Route path="/" element={<Placeholder label="Watch List" />} />
+          <Route path="/search" element={<Placeholder label="Search" />} />
+          <Route path="/show/:id" element={<Placeholder label="Show Detail" />} />
+          <Route path="/episode/:episodeId" element={<Placeholder label="Episode (full page)" />} />
+          <Route path="/settings" element={<Placeholder label="Settings" />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+
+      {backgroundLocation && (
+        <Routes>
+          <Route element={<AppProviders />}>
+            <Route path="/episode/:episodeId" element={<Placeholder label="Episode (modal)" />} />
+          </Route>
+        </Routes>
+      )}
+    </RequireAuth>
   );
 }
