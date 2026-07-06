@@ -4,7 +4,17 @@ import { createClient } from "@/lib/supabase/client";
 export async function getEpisodeDetail(episodeId: number): Promise<EpisodeDetail | null> {
   const supabase = createClient();
 
-  const { data: episode } = await supabase.from("episodes").select("*, shows(name)").eq("id", episodeId).maybeSingle();
+  // The episode row and the current user don't depend on each other, so
+  // fetch them as one round trip instead of two sequential ones - this
+  // function's original server-side version paid negligible latency per
+  // round trip, but from the browser each one is a real network hop, and
+  // this used to be 4 of them back to back.
+  const [{ data: episode }, {
+    data: { user },
+  }] = await Promise.all([
+    supabase.from("episodes").select("*, shows(name)").eq("id", episodeId).maybeSingle(),
+    supabase.auth.getUser(),
+  ]);
   if (!episode) return null;
 
   // A regular episode's dots/swipe adjacency is the show's full run (every
@@ -16,33 +26,26 @@ export async function getEpisodeDetail(episodeId: number): Promise<EpisodeDetail
   // since they're unnumbered), not season_id. Filtering regular episodes to
   // type="regular" here too keeps specials from sneaking into a regular
   // episode's carousel via a shared season_id.
-  const { data: showEpisodes } =
+  //
+  // This and the watched-row lookup both only need `episode`/`user`, not
+  // each other, so they also run as one round trip rather than two.
+  const [{ data: showEpisodes }, { data: watchedRow }] = await Promise.all([
     episode.type === "regular"
-      ? await supabase
+      ? supabase
           .from("episodes")
           .select("id")
           .eq("show_id", episode.show_id)
           .eq("type", "regular")
           .order("season_number")
           .order("episode_number")
-      : await supabase.from("episodes").select("id").eq("show_id", episode.show_id).neq("type", "regular").order("airdate");
+      : supabase.from("episodes").select("id").eq("show_id", episode.show_id).neq("type", "regular").order("airdate"),
+    user
+      ? supabase.from("watched_episodes").select("watch_count").eq("user_id", user.id).eq("episode_id", episodeId).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  let watched = false;
-  let watchCount = 0;
-  if (user) {
-    const { data: watchedRow } = await supabase
-      .from("watched_episodes")
-      .select("watch_count")
-      .eq("user_id", user.id)
-      .eq("episode_id", episodeId)
-      .maybeSingle();
-    watched = Boolean(watchedRow);
-    watchCount = watchedRow?.watch_count ?? 0;
-  }
+  const watched = Boolean(watchedRow);
+  const watchCount = watchedRow?.watch_count ?? 0;
 
   return {
     id: episode.id,

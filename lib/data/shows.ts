@@ -142,40 +142,39 @@ async function ensureShowCachedUncached(showId: number): Promise<void> {
   const episodes = full.episodes;
   const seasonIdByNumber = new Map(seasons.map((s) => [s.number, s.id]));
 
-  if (seasons.length > 0) {
-    const { error } = await supabase.from("seasons").upsert(
-      seasons.map((s) => ({
-        id: s.id,
-        show_id: full.id,
-        number: s.number,
-        // Specials excluded - they're pulled into their own Specials group
-        // rather than counted against the numbered season they aired near.
-        episode_count: episodes.filter((e) => e.season === s.number && e.type === "regular").length,
-        premiered: toDateOrNull(s.premiereDate),
-        poster_url: s.image?.medium ?? s.image?.original ?? null,
-      })),
-    );
-    if (error) throw new Error(`Failed to cache seasons for show ${full.id}: ${error.message}`);
-  }
+  // Cast caching only depends on the show row (already upserted above), not
+  // on seasons/episodes - kicked off now and awaited at the very end so it
+  // overlaps with the seasons/episodes writes below instead of adding its
+  // own two sequential round trips on top of them.
+  const cacheCastPromise = cacheCast(full.id, full._embedded.cast);
 
-  // Upserts by TVMaze ID (below) silently absorbs a renumbered episode and
-  // can't detect a deleted one at all - both are rare per PRD §10, but worth
-  // a log line to notice when they happen rather than a season quietly
-  // reading wrong until someone notices by eye.
-  const { data: existingEpisodes } = await supabase.from("episodes").select("id, season_number, episode_number").eq("show_id", full.id);
-  if (existingEpisodes && existingEpisodes.length > 0) {
-    const freshById = new Map(episodes.map((e) => [e.id, e]));
-    for (const existing of existingEpisodes) {
-      const fresh = freshById.get(existing.id);
-      if (!fresh) {
-        console.warn(`[ensureShowCached] episode ${existing.id} (show ${full.id}) is gone from TVMaze's response - deleted upstream?`);
-      } else if (fresh.season !== existing.season_number || fresh.number !== existing.episode_number) {
-        console.warn(
-          `[ensureShowCached] episode ${existing.id} (show ${full.id}) renumbered: was S${existing.season_number}E${existing.episode_number}, now S${fresh.season}E${fresh.number}`,
-        );
-      }
-    }
-  }
+  // The renumbered/deleted-episode diagnostic (read-only, just logs
+  // warnings below) has to read the OLD episode rows before the upsert
+  // overwrites them, so it can't run concurrently with that upsert - but it
+  // has no dependency on the seasons upsert, so it runs alongside that
+  // instead of after it.
+  const [{ error: seasonsError }, { data: existingEpisodes }] = await Promise.all([
+    seasons.length > 0
+      ? supabase.from("seasons").upsert(
+          seasons.map((s) => ({
+            id: s.id,
+            show_id: full.id,
+            number: s.number,
+            // Specials excluded - they're pulled into their own Specials group
+            // rather than counted against the numbered season they aired near.
+            episode_count: episodes.filter((e) => e.season === s.number && e.type === "regular").length,
+            premiered: toDateOrNull(s.premiereDate),
+            poster_url: s.image?.medium ?? s.image?.original ?? null,
+          })),
+        )
+      : Promise.resolve({ error: null }),
+    // Upserts by TVMaze ID (below) silently absorbs a renumbered episode and
+    // can't detect a deleted one at all - both are rare per PRD §10, but worth
+    // a log line to notice when they happen rather than a season quietly
+    // reading wrong until someone notices by eye.
+    supabase.from("episodes").select("id, season_number, episode_number").eq("show_id", full.id),
+  ]);
+  if (seasonsError) throw new Error(`Failed to cache seasons for show ${full.id}: ${seasonsError.message}`);
 
   // Episodes with no matching season entry (rare) would violate the
   // not-null season_id FK — skip those rather than failing the whole batch.
@@ -200,7 +199,21 @@ async function ensureShowCachedUncached(showId: number): Promise<void> {
     if (error) throw new Error(`Failed to cache episodes for show ${full.id}: ${error.message}`);
   }
 
-  await cacheCast(full.id, full._embedded.cast);
+  await cacheCastPromise;
+
+  if (existingEpisodes && existingEpisodes.length > 0) {
+    const freshById = new Map(episodes.map((e) => [e.id, e]));
+    for (const existing of existingEpisodes) {
+      const fresh = freshById.get(existing.id);
+      if (!fresh) {
+        console.warn(`[ensureShowCached] episode ${existing.id} (show ${full.id}) is gone from TVMaze's response - deleted upstream?`);
+      } else if (fresh.season !== existing.season_number || fresh.number !== existing.episode_number) {
+        console.warn(
+          `[ensureShowCached] episode ${existing.id} (show ${full.id}) renumbered: was S${existing.season_number}E${existing.episode_number}, now S${fresh.season}E${fresh.number}`,
+        );
+      }
+    }
+  }
 }
 
 export async function getShowDetail(showId: number): Promise<Show | null> {
