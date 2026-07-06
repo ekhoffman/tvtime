@@ -6,6 +6,9 @@ import { LoginPage } from "@/components/auth/LoginPage";
 import { TabsLayout } from "@/components/layout/TabsLayout";
 import { WatchListView } from "@/components/watch-list/WatchListView";
 import { SearchView } from "@/components/search/SearchView";
+import { ShowLayout } from "@/components/show-detail/ShowLayout";
+import { ShowAboutPage } from "@/components/show-detail/ShowAboutPage";
+import { ShowEpisodesPage } from "@/components/show-detail/ShowEpisodesPage";
 import { AppProviders } from "./AppProviders";
 
 // Temporary placeholders - replaced one-for-one as each feature slice is
@@ -42,7 +45,10 @@ function AppRoutes() {
             <Route path="/" element={<WatchListView />} />
             <Route path="/search" element={<SearchView />} />
           </Route>
-          <Route path="/show/:id" element={<Placeholder label="Show Detail" />} />
+          <Route path="/show/:id" element={<ShowLayout />}>
+            <Route index element={<ShowAboutPage />} />
+            <Route path="episodes" element={<ShowEpisodesPage />} />
+          </Route>
           <Route path="/episode/:episodeId" element={<Placeholder label="Episode (full page)" />} />
           <Route path="/settings" element={<Placeholder label="Settings" />} />
         </Route>

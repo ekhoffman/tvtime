@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { Poster } from "@/components/ui/Poster";
 import { episodeCode } from "@/lib/format";
@@ -17,7 +15,7 @@ export function EpisodeRow({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <Link href={`/episode/${episode.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+      <Link to={`/episode/${episode.id}`} className="flex min-w-0 flex-1 items-center gap-3">
         <Poster src={episode.imageUrl} alt={episode.name} className="h-10 w-16 rounded-thumb" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {!episode.isSpecial && (

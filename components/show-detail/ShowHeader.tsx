@@ -1,9 +1,5 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { Poster } from "@/components/ui/Poster";
@@ -65,10 +61,10 @@ const OverflowIcon = () => (
 );
 
 export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] }) {
-  const pathname = usePathname();
-  const router = useRouter();
+  const location = useLocation();
+  const navigate = useNavigate();
   const store = useWatchListStore();
-  const isEpisodesTab = pathname.endsWith("/episodes");
+  const isEpisodesTab = location.pathname.endsWith("/episodes");
 
   // Derived from the shared store (not local state) so this reflects tracking
   // changes made from anywhere - e.g. confirming "Start Watching" from the
@@ -162,7 +158,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           two-phase design, pure CSS with no JS/observer involved. At scroll
           position 0 this renders in the same visual spot the old absolute-inside-
           the-hero version did, so there's no visible change at initial load. */}
-      <Link href="/" aria-label="Back" className="fixed left-5 top-5 z-30">
+      <Link to="/" aria-label="Back" className="fixed left-5 top-5 z-30">
         <CircleIconButton size={34}>
           <BackIcon />
         </CircleIconButton>
@@ -198,13 +194,10 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
                   in tight on an arbitrary slice. Blurring it as ambient fill
                   behind the actual poster (shown at its real aspect ratio)
                   reads as intentional regardless of the source image's shape. */}
-              <Image
+              <img
                 src={show.backdropUrl ?? show.posterUrl!}
                 alt=""
-                fill
-                sizes="100vw"
-                priority
-                className="scale-110 object-cover blur-xl brightness-75"
+                className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-75"
               />
               <div className="absolute inset-0 flex items-center justify-center py-3.5">
                 {/* Fixed width at the ~2:3 ratio TVMaze posters actually use,
@@ -278,7 +271,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
 
         <div className="mt-2 flex items-center gap-1.5">
           <div className="flex w-[55px] shrink-0 justify-start">
-            <Link href="/" aria-label="Back">
+            <Link to="/" aria-label="Back">
               <CircleIconButton size={26}>
                 <BackIcon />
               </CircleIconButton>
@@ -314,7 +307,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
         onRemove={() => {
           store.removeShowFromActive(show.id);
           setMenuOpen(false);
-          router.push("/");
+          navigate("/");
         }}
       />
       <RewatchModal

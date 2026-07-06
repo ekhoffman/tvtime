@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router-dom";
 
 // Shared between ShowHeader's full hero and its collapsed bar - both used to
 // hand-keep an identical ABOUT/EPISODES row in sync independently, differing
@@ -24,7 +22,7 @@ export function ShowTabs({
       style={compact ? undefined : { borderColor: "var(--color-pill)" }}
     >
       <Link
-        href={`/show/${showId}`}
+        to={`/show/${showId}`}
         className={linkClassName}
         style={{
           color: isEpisodesTab ? "var(--color-text-secondary)" : "var(--color-accent)",
@@ -34,7 +32,7 @@ export function ShowTabs({
         ABOUT
       </Link>
       <Link
-        href={`/show/${showId}/episodes`}
+        to={`/show/${showId}/episodes`}
         className={linkClassName}
         style={{
           color: isEpisodesTab ? "var(--color-accent)" : "var(--color-text-secondary)",
