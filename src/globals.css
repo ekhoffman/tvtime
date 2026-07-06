@@ -92,13 +92,17 @@ body {
   font-variant-numeric: slashed-zero;
 }
 
+/* transform only, deliberately no opacity: a running CSS animation
+   overrides the element's underlying opacity value for its whole duration,
+   including ShowCard's own inline `opacity: var(--watched-opacity)` for
+   watched cards - animating opacity here meant every card (watched or not)
+   rendered at full brightness for the animation's 200ms, then visibly
+   snapped to the dimmed watched style once it finished. */
 @keyframes card-in {
   from {
-    opacity: 0;
     transform: translateY(6px);
   }
   to {
-    opacity: 1;
     transform: translateY(0);
   }
 }
