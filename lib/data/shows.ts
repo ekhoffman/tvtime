@@ -109,8 +109,15 @@ export const ensureShowCached = cache(async (showId: number): Promise<void> => {
     air_time: full.schedule.time || null,
     genres: full.genres,
     summary: stripHtml(full.summary),
-    poster_url: full.image?.original ?? full.image?.medium ?? null,
-    backdrop_url: full.image?.original ?? null,
+    // medium (~210x295) rather than original (~680x1000) everywhere below:
+    // these render as small thumbnails almost everywhere in the app (the
+    // one larger use, Show Detail's ~124px-wide hero poster, is still well
+    // covered), and skipping the full-size image avoids needing any resize
+    // step (Next's image optimizer can't run on Cloudflare Workers without
+    // paying for the Images product, which this app doesn't need). The
+    // backdrop is rendered blurred, so the lower resolution isn't visible.
+    poster_url: full.image?.medium ?? full.image?.original ?? null,
+    backdrop_url: full.image?.medium ?? full.image?.original ?? null,
     tvmaze_updated_at: new Date().toISOString(),
   });
   if (showError) throw new Error(`Failed to cache show ${full.id}: ${showError.message}`);
@@ -129,7 +136,7 @@ export const ensureShowCached = cache(async (showId: number): Promise<void> => {
         // rather than counted against the numbered season they aired near.
         episode_count: episodes.filter((e) => e.season === s.number && e.type === "regular").length,
         premiered: toDateOrNull(s.premiereDate),
-        poster_url: s.image?.original ?? s.image?.medium ?? null,
+        poster_url: s.image?.medium ?? s.image?.original ?? null,
       })),
     );
     if (error) throw new Error(`Failed to cache seasons for show ${full.id}: ${error.message}`);
@@ -169,7 +176,7 @@ export const ensureShowCached = cache(async (showId: number): Promise<void> => {
         summary: stripHtml(e.summary),
         airdate: toDateOrNull(e.airdate),
         runtime_minutes: e.runtime,
-        image_url: e.image?.original ?? e.image?.medium ?? null,
+        image_url: e.image?.medium ?? e.image?.original ?? null,
         type: e.type,
         tvmaze_updated_at: new Date().toISOString(),
       })),

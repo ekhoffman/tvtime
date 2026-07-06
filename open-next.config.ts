@@ -1,7 +1,8 @@
-// default open-next.config.ts file created by @opennextjs/cloudflare
 import { defineCloudflareConfig } from "@opennextjs/cloudflare";
-import r2IncrementalCache from "@opennextjs/cloudflare/overrides/incremental-cache/r2-incremental-cache";
 
-export default defineCloudflareConfig({
-	incrementalCache: r2IncrementalCache,
-});
+// No incrementalCache override (e.g. the R2-backed one) - R2 needs a
+// payment method on file even for free-tier usage, and this app is almost
+// entirely per-request dynamic rendering (auth-gated, per-user data), so
+// there's little ISR/data-cache benefit to lose by using the default
+// in-memory cache instead.
+export default defineCloudflareConfig();

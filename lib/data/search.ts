@@ -30,7 +30,11 @@ export async function searchShows(query: string): Promise<SearchResult[]> {
   return shows.map((s) => ({
     id: s.id,
     name: s.name,
-    posterUrl: s.image?.original ?? s.image?.medium ?? undefined,
+    // medium (~210x295) rather than original (~680x1000): search results are
+    // small thumbnails, and skipping the full-size image avoids needing any
+    // resize step (Next's image optimizer can't run on Cloudflare Workers
+    // without paying for the Images product, which this app doesn't need).
+    posterUrl: s.image?.medium ?? s.image?.original ?? undefined,
     network: s.network?.name ?? s.webChannel?.name ?? undefined,
     year: s.premiered ? s.premiered.slice(0, 4) : undefined,
     tracked: trackedIds.has(s.id),
