@@ -11,7 +11,12 @@ export function TabsChrome() {
   const title = active === "search" ? "Search" : "Watch List";
 
   return (
-    <div id="tabs-header" className="sticky top-0 z-10 px-5 pt-6" style={{ background: "var(--color-bg)" }}>
+    // z-20 (not z-10): ShowCard's inner content/checkmark are also z-10
+    // without their own card wrapper establishing a stacking context, so at
+    // equal z-index the cards (later in DOM order) would win the paint-order
+    // tie and bleed on top of this sticky header while scrolling underneath
+    // it - a strictly higher z-index here avoids depending on DOM order at all.
+    <div id="tabs-header" className="sticky top-0 z-20 px-5 pt-6" style={{ background: "var(--color-bg)" }}>
       <div className="flex items-center justify-between">
         <h1 className="text-3xl font-black" style={{ color: "var(--color-text-primary)" }}>
           {title}
