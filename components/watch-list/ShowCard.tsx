@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Badge } from "@/components/ui/Badge";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { Poster } from "@/components/ui/Poster";
@@ -17,6 +17,7 @@ export function ShowCard({
   priority?: boolean;
 }) {
   const { show, episode, watched, watchCount, upcomingEpisodes, badge } = card;
+  const location = useLocation();
 
   return (
     <div
@@ -33,6 +34,7 @@ export function ShowCard({
           ShowBadge re-enables its own so it isn't swallowed by that. */}
       <Link
         to={`/episode/${episode.id}`}
+        state={{ backgroundLocation: location }}
         aria-label={`${show.name}: ${episode.name}`}
         className="absolute inset-0 z-0 rounded-card"
       />

@@ -1,7 +1,5 @@
-"use client";
-
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useLocation, useNavigate } from "react-router-dom";
 
 // Minimum horizontal drag distance (px) before a swipe counts as a
 // prev/next navigation, and it must be more horizontal than vertical so it
@@ -13,17 +11,29 @@ const SWIPE_THRESHOLD_PX = 50;
 // EpisodeSheetContent to separate it from that component's mark-watched
 // orchestration.
 export function useEpisodeSwipeNav(prevId: number | null, nextId: number | null) {
-  const router = useRouter();
+  const navigate = useNavigate();
+  const location = useLocation();
   const dragStart = useRef<{ x: number; y: number } | null>(null);
+
+  // Explicitly re-passing the current location.state (which carries
+  // backgroundLocation when the sheet was opened as a modal) matters here:
+  // without it, navigating prev/next while the modal is open would drop
+  // backgroundLocation and silently flip it into the full-page presentation
+  // mid-navigation. When opened as the full page (no backgroundLocation in
+  // state to begin with), this is a no-op and it correctly stays full-page.
+  function navigateTo(episodeId: number) {
+    navigate(`/episode/${episodeId}`, { replace: true, state: location.state });
+  }
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "ArrowLeft" && prevId) router.replace(`/episode/${prevId}`);
-      if (e.key === "ArrowRight" && nextId) router.replace(`/episode/${nextId}`);
+      if (e.key === "ArrowLeft" && prevId) navigateTo(prevId);
+      if (e.key === "ArrowRight" && nextId) navigateTo(nextId);
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [prevId, nextId, router]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prevId, nextId, location.state]);
 
   function handlePointerDown(e: React.PointerEvent) {
     dragStart.current = { x: e.clientX, y: e.clientY };
@@ -37,8 +47,8 @@ export function useEpisodeSwipeNav(prevId: number | null, nextId: number | null)
     const dy = e.clientY - start.y;
     if (Math.abs(dx) < SWIPE_THRESHOLD_PX || Math.abs(dx) < Math.abs(dy)) return;
     // Swipe left (dx < 0) -> next episode; swipe right (dx > 0) -> previous.
-    if (dx < 0 && nextId) router.replace(`/episode/${nextId}`);
-    if (dx > 0 && prevId) router.replace(`/episode/${prevId}`);
+    if (dx < 0 && nextId) navigateTo(nextId);
+    if (dx > 0 && prevId) navigateTo(prevId);
   }
 
   return { handlePointerDown, handlePointerUp };

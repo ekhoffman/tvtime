@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Outlet } from "react-router-dom";
+import type { ReactNode } from "react";
 import { UserProvider } from "@/lib/state/UserProvider";
 import { WatchListStoreProvider } from "@/lib/state/WatchListStore";
 import { getUser } from "@/lib/data/user";
@@ -7,13 +7,23 @@ import { getWatchListSections } from "@/lib/data/watch-list";
 import type { UserProfile } from "@/lib/data/types";
 import type { WatchListSections } from "@/lib/data/types";
 
-// Layout-route element mounted only for the authenticated subtree (RequireAuth
-// has already confirmed a session exists by the time this renders) - bootstraps
-// the two providers that used to be seeded synchronously from the root
-// Server Component's awaited props. Both fetches run once on mount and stay
-// live for the rest of the session; WatchListStoreProvider's own store then
-// owns all further mutation of that data.
-export function AppProviders() {
+// Wraps the authenticated subtree (RequireAuth has already confirmed a
+// session exists by the time this renders) - bootstraps the two providers
+// that used to be seeded synchronously from the root Server Component's
+// awaited props. Both fetches run once on mount and stay live for the rest
+// of the session; WatchListStoreProvider's own store then owns all further
+// mutation of that data.
+//
+// A plain children-accepting wrapper, not a route element rendering
+// <Outlet/> - it has to enclose AppRoutes' two sibling <Routes> blocks (the
+// background page and, when a backgroundLocation is present, the episode
+// modal) as one shared instance. Wrapping each Routes block in its own
+// separate <AppProviders> (as an earlier version of this file did) mounted
+// two independent WatchListStoreProviders with two independent fetches -
+// opening the episode sheet as a modal silently doubled every request this
+// component makes, and worse, meant the modal and the page behind it read
+// from two disconnected stores.
+export function AppProviders({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [sections, setSections] = useState<WatchListSections | null>(null);
 
@@ -42,7 +52,7 @@ export function AppProviders() {
   return (
     <UserProvider initial={user}>
       <WatchListStoreProvider initial={sections}>
-        <Outlet />
+        {children}
       </WatchListStoreProvider>
     </UserProvider>
   );

@@ -1,7 +1,5 @@
-"use client";
-
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { Poster } from "@/components/ui/Poster";
@@ -28,8 +26,20 @@ function formatAirdate(iso: string) {
   });
 }
 
-export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
-  const router = useRouter();
+export function EpisodeSheetContent({
+  episode,
+  backHref,
+}: {
+  episode: EpisodeDetail;
+  /** Only set by EpisodeFullPage - renders a "back to Watch List" button
+   *  inside the poster overlay itself, so it's always anchored to the photo
+   *  regardless of what (like the dots carousel) sits above this component
+   *  in the page. EpisodeModal has no use for it - the sheet is dismissed
+   *  via its own close affordance instead. */
+  backHref?: string;
+}) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const store = useWatchListStore();
   const unairedConfirm = useUnairedConfirm();
   const startWatchingConfirm = useStartWatchingConfirm();
@@ -62,6 +72,15 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
     },
   });
 
+  // Explicitly re-passing the current location.state (which carries
+  // backgroundLocation when the sheet was opened as a modal) - same
+  // reasoning as useEpisodeSwipeNav's identical helper: without this,
+  // navigating to another episode would drop backgroundLocation and
+  // silently flip the sheet into the full-page presentation.
+  function navigateToEpisode(episodeId: number) {
+    navigate(`/episode/${episodeId}`, { replace: true, state: location.state });
+  }
+
   function handleCheckmarkTap() {
     if (watched) {
       setRewatchOpen(true);
@@ -73,7 +92,7 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
         // Auto-advance to the next queued episode, same as the card updating
         // in place on the Watch List; if there isn't one, stay put and this
         // sheet will just re-render showing the now-watched state.
-        if (nextEpisodeId) router.replace(`/episode/${nextEpisodeId}`);
+        if (nextEpisodeId) navigateToEpisode(nextEpisodeId);
       },
     });
   }
@@ -94,12 +113,26 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
           className="absolute inset-0"
           style={{ background: "linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0) 55%)" }}
         />
+        {backHref && (
+          <Link to={backHref} aria-label="Back to Watch List" className="absolute left-3 top-3 z-10">
+            <CircleIconButton size={34}>
+              <svg width="9" height="15" viewBox="0 0 9 15">
+                <path d="M8 1L1 7.5L8 14" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </CircleIconButton>
+          </Link>
+        )}
+        {/* Anchored to the same bottom-4 line as the show-info block below,
+            not top/mid-anchored - flanking it on the sides rather than
+            sitting above it. The text block's own inset is pulled in from
+            5 to 16 so its lines (which start flush left otherwise) don't
+            render underneath these buttons. */}
         {prevId && (
           <button
             type="button"
             aria-label="Previous episode"
-            onClick={() => router.replace(`/episode/${prevId}`)}
-            className="absolute left-3 top-4"
+            onClick={() => navigateToEpisode(prevId)}
+            className="absolute left-3 bottom-4"
           >
             <CircleIconButton size={34}>
               <svg width="9" height="15" viewBox="0 0 9 15">
@@ -112,8 +145,8 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
           <button
             type="button"
             aria-label="Next episode"
-            onClick={() => router.replace(`/episode/${nextId}`)}
-            className="absolute right-3 top-4"
+            onClick={() => navigateToEpisode(nextId)}
+            className="absolute right-3 bottom-4"
           >
             <CircleIconButton size={34}>
               <svg width="9" height="15" viewBox="0 0 9 15">
@@ -122,7 +155,7 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
             </CircleIconButton>
           </button>
         )}
-        <div className="absolute inset-x-5 bottom-4 flex flex-col gap-2">
+        <div className="absolute inset-x-16 bottom-4 flex flex-col gap-2">
           <ShowBadge
             showId={episode.showId}
             name={episode.showName}
