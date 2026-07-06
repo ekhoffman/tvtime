@@ -11,18 +11,8 @@ import { ShowAboutPage } from "@/components/show-detail/ShowAboutPage";
 import { ShowEpisodesPage } from "@/components/show-detail/ShowEpisodesPage";
 import { EpisodeFullPageRoute } from "@/components/episode-sheet/EpisodeFullPageRoute";
 import { EpisodeModalRoute } from "@/components/episode-sheet/EpisodeModalRoute";
+import { SettingsPage } from "@/components/settings/SettingsPage";
 import { AppProviders } from "./AppProviders";
-
-// Temporary placeholders - replaced one-for-one as each feature slice is
-// ported (see the migration plan's Steps 5-9). Not worth real files yet
-// since they're wholesale replaced, not edited, by those steps.
-function Placeholder({ label }: { label: string }) {
-  return (
-    <div className="flex min-h-dvh items-center justify-center font-mono text-sm" style={{ color: "var(--color-text-secondary)" }}>
-      {label} - coming soon
-    </div>
-  );
-}
 
 export function App() {
   return (
@@ -73,7 +63,7 @@ function AppRoutes() {
             <Route path="episodes" element={<ShowEpisodesPage />} />
           </Route>
           <Route path="/episode/:episodeId" element={<EpisodeFullPageRoute />} />
-          <Route path="/settings" element={<Placeholder label="Settings" />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
 
