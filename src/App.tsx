@@ -3,6 +3,8 @@ import type { Location } from "react-router-dom";
 import { ThemeProvider } from "@/lib/theme/ThemeProvider";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { LoginPage } from "@/components/auth/LoginPage";
+import { TabsLayout } from "@/components/layout/TabsLayout";
+import { WatchListView } from "@/components/watch-list/WatchListView";
 import { AppProviders } from "./AppProviders";
 
 // Temporary placeholders - replaced one-for-one as each feature slice is
@@ -35,8 +37,10 @@ function AppRoutes() {
       <Routes location={backgroundLocation ?? location}>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<AppProviders />}>
-          <Route path="/" element={<Placeholder label="Watch List" />} />
-          <Route path="/search" element={<Placeholder label="Search" />} />
+          <Route element={<TabsLayout />}>
+            <Route path="/" element={<WatchListView />} />
+            <Route path="/search" element={<Placeholder label="Search" />} />
+          </Route>
           <Route path="/show/:id" element={<Placeholder label="Show Detail" />} />
           <Route path="/episode/:episodeId" element={<Placeholder label="Episode (full page)" />} />
           <Route path="/settings" element={<Placeholder label="Settings" />} />

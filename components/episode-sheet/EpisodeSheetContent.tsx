@@ -89,7 +89,7 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
       <DotsCarousel count={episode.episodeIds.length} activeIndex={activeIndex} />
 
       <div className="relative h-[220px] shrink-0">
-        <Poster src={episode.imageUrl} alt={episode.name} label="EPISODE STILL" className="h-full w-full" sizes="100vw" />
+        <Poster src={episode.imageUrl} alt={episode.name} label="EPISODE STILL" className="h-full w-full" />
         <div
           className="absolute inset-0"
           style={{ background: "linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0) 55%)" }}

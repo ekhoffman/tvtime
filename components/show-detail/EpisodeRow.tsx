@@ -18,7 +18,7 @@ export function EpisodeRow({
   return (
     <div className="flex items-center gap-3">
       <Link href={`/episode/${episode.id}`} className="flex min-w-0 flex-1 items-center gap-3">
-        <Poster src={episode.imageUrl} alt={episode.name} className="h-10 w-16 rounded-thumb" sizes="64px" />
+        <Poster src={episode.imageUrl} alt={episode.name} className="h-10 w-16 rounded-thumb" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {!episode.isSpecial && (
             <span className="font-mono text-[11px] font-semibold" style={{ color: "var(--color-text-secondary)" }}>

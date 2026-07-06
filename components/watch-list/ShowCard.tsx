@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/Badge";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { Poster } from "@/components/ui/Poster";
@@ -34,12 +32,12 @@ export function ShowCard({
           pointer-events disabled so clicks there fall through to this link;
           ShowBadge re-enables its own so it isn't swallowed by that. */}
       <Link
-        href={`/episode/${episode.id}`}
+        to={`/episode/${episode.id}`}
         aria-label={`${show.name}: ${episode.name}`}
         className="absolute inset-0 z-0 rounded-card"
       />
       <div className="relative z-10 flex flex-1 items-center gap-3 min-w-0 pointer-events-none">
-        <Poster src={show.posterUrl} alt={show.name} label="POSTER" className="h-20 w-14 rounded-thumb" sizes="56px" priority={priority} />
+        <Poster src={show.posterUrl} alt={show.name} label="POSTER" className="h-20 w-14 rounded-thumb" priority={priority} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="pointer-events-auto">

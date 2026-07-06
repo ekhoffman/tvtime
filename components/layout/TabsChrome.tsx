@@ -1,16 +1,13 @@
-"use client";
-
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useUser } from "@/lib/state/UserProvider";
 
 export function TabsChrome() {
-  const pathname = usePathname();
-  const router = useRouter();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { email } = useUser();
-  const active = pathname === "/search" ? "search" : "watch-list";
+  const active = location.pathname === "/search" ? "search" : "watch-list";
   const title = active === "search" ? "Search" : "Watch List";
 
   return (
@@ -19,7 +16,7 @@ export function TabsChrome() {
         <h1 className="text-3xl font-black" style={{ color: "var(--color-text-primary)" }}>
           {title}
         </h1>
-        <Link href="/settings" aria-label="Settings">
+        <Link to="/settings" aria-label="Settings">
           <CircleIconButton background="var(--color-accent)" shadow={false}>
             <span className="text-sm font-bold text-white">{email.charAt(0).toUpperCase()}</span>
           </CircleIconButton>
@@ -34,7 +31,7 @@ export function TabsChrome() {
       <div className="mt-3.5 px-4">
         <SegmentedControl
           value={active}
-          onChange={(v) => router.push(v === "search" ? "/search" : "/")}
+          onChange={(v) => navigate(v === "search" ? "/search" : "/")}
           options={[
             { value: "watch-list", label: "Watch List" },
             { value: "search", label: "Search" },

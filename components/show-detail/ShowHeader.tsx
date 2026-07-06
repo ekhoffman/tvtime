@@ -214,7 +214,6 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
                   src={show.posterUrl ?? show.backdropUrl}
                   alt={show.name}
                   className="h-full w-[124px] rounded-thumb shadow-xl"
-                  sizes="124px"
                   priority
                 />
               </div>

@@ -33,7 +33,6 @@ export function SearchResultRow({
           alt={result.name}
           label="POSTER"
           className="h-[74px] w-[52px] rounded-thumb"
-          sizes="52px"
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="min-w-0 truncate text-[15px] font-extrabold" style={{ color: "var(--color-text-primary)" }}>

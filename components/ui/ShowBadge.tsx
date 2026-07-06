@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { Badge } from "./Badge";
 
 // The show-name pill used on Watch List cards, the Episode Sheet, and
@@ -23,7 +21,7 @@ export function ShowBadge({
 }) {
   return (
     <Link
-      href={href ?? `/show/${showId}/episodes`}
+      to={href ?? `/show/${showId}/episodes`}
       onClick={(e) => e.stopPropagation()}
       // inline-flex + min-w-0 - some real show titles are long enough to
       // overflow the viewport as a single unbroken pill even on their own
