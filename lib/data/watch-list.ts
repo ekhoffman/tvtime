@@ -3,12 +3,61 @@ import { createClient } from "@/lib/supabase/server";
 
 const DEFAULT_WATCHED_SECTION_DAYS = 60;
 export const WATCHED_PAGE_SIZE = 10;
-const FETCH_PAGE_SIZE = 1000;
+// Matches this Supabase project's "Max Rows" API setting (raised from the
+// 1000 default) - at that default, a heavily-tracked account's episode/
+// watched_episode history needed 10-20+ paginated requests per Watch List
+// load (each is fired in parallel below, but that's still 10-20+ round
+// trips), which is what was actually behind multi-second load times, not
+// missing indexes or slow aggregation. Raising both sides of this cap
+// together collapses the common case back to one request per table; the
+// pagination loop below still kicks in automatically if a table ever grows
+// past this, so nothing breaks if it does.
+const FETCH_PAGE_SIZE = 10000;
+// How long a season/series premiere gets top billing in Watch Next before
+// falling back to normal most-recently-watched ordering.
+const PREMIERE_SPOTLIGHT_DAYS = 21;
 
 // episodeNumber is only ever null for specials, which never reach this
 // function - they're filtered out before episodesByShow is built below.
 function compareEpisodeOrder(a: Episode, b: Episode): number {
   return a.seasonNumber - b.seasonNumber || (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0);
+}
+
+// A watched-episode-count needed to treat an unwatched stretch as a
+// deliberate skip (e.g. filler episodes of a procedural) rather than just
+// "haven't gotten there yet" - one watched episode past a gap could still be
+// someone dipping ahead to a favorite episode, but two or more in a row is
+// good evidence the gap itself was intentionally passed over.
+const SKIP_CONFIRMATION_STREAK = 2;
+
+// Finds episodes that sit in an unwatched stretch the user has since watched
+// past (aired episode order, watched at least SKIP_CONFIRMATION_STREAK times
+// in a row immediately after the stretch) - these are treated as
+// intentionally skipped, not as the show's pending "next episode", so they
+// don't drag Watch Next's frontier back into a backlog the user has already
+// moved on from.
+function computeSkippedEpisodeIds(airedEpisodes: Episode[], watchedByEpisodeId: Map<number, unknown>): Set<number> {
+  const skipped = new Set<number>();
+  let i = 0;
+  while (i < airedEpisodes.length) {
+    if (watchedByEpisodeId.has(airedEpisodes[i].id)) {
+      i++;
+      continue;
+    }
+    const gapStart = i;
+    while (i < airedEpisodes.length && !watchedByEpisodeId.has(airedEpisodes[i].id)) i++;
+    const gapEnd = i;
+
+    let followingWatchedStreak = 0;
+    while (i < airedEpisodes.length && watchedByEpisodeId.has(airedEpisodes[i].id)) {
+      followingWatchedStreak++;
+      i++;
+    }
+    if (followingWatchedStreak >= SKIP_CONFIRMATION_STREAK) {
+      for (let m = gapStart; m < gapEnd; m++) skipped.add(airedEpisodes[m].id);
+    }
+  }
+  return skipped;
 }
 
 // Supabase/PostgREST caps a single response at 1000 rows by default. A user
@@ -138,12 +187,13 @@ export async function getWatchListSections(): Promise<WatchListSections> {
 
   const sections: WatchListSections = { watched: [], hasMoreWatched: false, watchNext: [], watchLater: [], notStarted: [] };
   const watchedAtByEpisodeId = new Map(watchedRows.map((w) => [w.episode_id, w.watched_at]));
-  type LiveCardEntry = { card: WatchListCard; lastWatchedAt: number; isPremiereRevival: boolean; airedAt: number };
+  type LiveCardEntry = { card: WatchListCard; lastWatchedAt: number; isRecentPremiere: boolean; airedAt: number };
   const activeCards: LiveCardEntry[] = [];
   const laterCards: LiveCardEntry[] = [];
   const now = Date.now();
   const today = new Date().toISOString().slice(0, 10);
   const recencyWindowMs = watchedSectionDays * 24 * 60 * 60 * 1000;
+  const premiereSpotlightWindowMs = PREMIERE_SPOTLIGHT_DAYS * 24 * 60 * 60 * 1000;
 
   for (const showId of showIds) {
     const showRow = showById.get(showId);
@@ -177,12 +227,13 @@ export async function getWatchListSections(): Promise<WatchListSections> {
       continue;
     }
 
-    const unwatched = airedEpisodes.filter((ep) => !watchedByEpisodeId.has(ep.id));
-    if (unwatched.length === 0) continue; // fully caught up with everything aired so far - no live card
+    const skippedEpisodeIds = computeSkippedEpisodeIds(airedEpisodes, watchedByEpisodeId);
+    const unwatched = airedEpisodes.filter((ep) => !watchedByEpisodeId.has(ep.id) && !skippedEpisodeIds.has(ep.id));
+    if (unwatched.length === 0) continue; // fully caught up (or everything left unwatched was skipped) - no live card
 
     const [current, ...upcoming] = unwatched;
-    const lastWatchedAt = Math.max(...watchedEpisodes.map((e) => new Date(e.watched!.watched_at).getTime()));
-    const maxWatchedSeasonNumber = Math.max(...watchedEpisodes.map((e) => e.episode.seasonNumber));
+    const lastWatchedAt = watchedEpisodes.reduce((max, e) => Math.max(max, new Date(e.watched!.watched_at).getTime()), -Infinity);
+    const maxWatchedSeasonNumber = watchedEpisodes.reduce((max, e) => Math.max(max, e.episode.seasonNumber), -Infinity);
 
     let badge: "LATEST" | "NEW" | null = null;
     if (current.seasonNumber > maxWatchedSeasonNumber) badge = "NEW";
@@ -193,20 +244,26 @@ export async function getWatchListSections(): Promise<WatchListSections> {
     // a fresh episode just aired regardless of how stale their own activity
     // is - otherwise a show revived after a long hiatus (e.g. new season
     // dropping a year after the last watched episode) would get buried in
-    // Watch Later despite having something genuinely new to watch.
+    // Watch Later despite having something genuinely new to watch. This only
+    // affects which section the card lands in, not its order within it - see
+    // the sort below.
     const airedAt = current.airdate ? new Date(current.airdate).getTime() : 0;
     const recentlyAired = current.airdate !== "" && now - airedAt <= recencyWindowMs;
     const isActive = now - lastWatchedAt <= recencyWindowMs || recentlyAired;
-    (isActive ? activeCards : laterCards).push({ card, lastWatchedAt, isPremiereRevival: recentlyAired, airedAt });
+    // A true season/series premiere (the NEW badge) gets spotlighted at the
+    // top of Watch Next for a few weeks, separate from - and much narrower
+    // than - the "isActive" hiatus-revival exception above: an ordinary new
+    // episode of a show already mid-season (no badge) never spotlights, it
+    // just sorts by lastWatchedAt like everything else.
+    const isRecentPremiere = badge === "NEW" && now - airedAt <= premiereSpotlightWindowMs;
+    (isActive ? activeCards : laterCards).push({ card, lastWatchedAt, isRecentPremiere, airedAt });
   }
 
-  // Premiere-revival cards float to the top (most-recently-aired first) -
-  // that's the "hey, a dormant show just came back" signal, more urgent
-  // than "you watched this a bit more recently than that one" - then the
+  // Recent premieres float to the top (most-recently-aired first), then the
   // rest by most-recently-watched, per PRD §5.1.
   activeCards.sort((a, b) => {
-    if (a.isPremiereRevival !== b.isPremiereRevival) return a.isPremiereRevival ? -1 : 1;
-    return a.isPremiereRevival ? b.airedAt - a.airedAt : b.lastWatchedAt - a.lastWatchedAt;
+    if (a.isRecentPremiere !== b.isRecentPremiere) return a.isRecentPremiere ? -1 : 1;
+    return a.isRecentPremiere ? b.airedAt - a.airedAt : b.lastWatchedAt - a.lastWatchedAt;
   });
   laterCards.sort((a, b) => b.lastWatchedAt - a.lastWatchedAt);
   sections.watchNext = activeCards.map((c) => c.card);

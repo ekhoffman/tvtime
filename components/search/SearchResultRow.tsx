@@ -5,14 +5,18 @@ import { Badge } from "@/components/ui/Badge";
 import { Poster } from "@/components/ui/Poster";
 import type { SearchResult } from "@/lib/data/types";
 
-// Same Watching/Not watching toggle language as ShowStatusBadge on Show
-// Detail - "Watch" is this row's call-to-action verb for the untracked
-// state, matching that badge's already-tracked "Watching" label once tapped.
+// Same Watching/Watched/Not watching toggle language as ShowStatusBadge on
+// Show Detail - "Watch" is this row's call-to-action verb for the untracked
+// state, matching that badge's already-tracked "Watching"/"Watched" label
+// once tapped.
 export function SearchResultRow({
   result,
+  complete = false,
   onToggleTracked,
 }: {
   result: SearchResult;
+  /** Tracked with nothing left to watch - swaps the label to the past-tense "Watched". */
+  complete?: boolean;
   onToggleTracked: () => void;
 }) {
   return (
@@ -47,7 +51,7 @@ export function SearchResultRow({
               <path d="M5.5 1v9M1 5.5h9" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" />
             </svg>
           )}
-          {result.tracked ? "Watching" : "Watch"}
+          {result.tracked ? (complete ? "Watched" : "Watching") : "Watch"}
         </Badge>
       </button>
     </div>

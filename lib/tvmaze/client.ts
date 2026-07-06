@@ -19,6 +19,8 @@ export type TvMazeShow = {
   webChannel: { name: string; country: { code: string } | null } | null;
   rating: { average: number | null };
   weight: number;
+  // "HH:MM" 24-hour, or "" if TVMaze has no regular timeslot for this show.
+  schedule: { time: string; days: string[] };
 };
 
 export type TvMazeSeason = {
@@ -84,4 +86,11 @@ export async function getShowFull(showId: number): Promise<TvMazeShowFull | null
   ]);
   if (!show) return null;
   return { ...show, episodes: episodes ?? [] };
+}
+
+// Dedicated cast-only endpoint (same shape as show.embed[]=cast) - used to
+// cheaply backfill cast_members for an already-cached show, without
+// re-pulling the full show/episodes payload just for this.
+export async function getShowCast(showId: number): Promise<TvMazeCastCredit[]> {
+  return (await tvMazeGet<TvMazeCastCredit[]>(`/shows/${showId}/cast`)) ?? [];
 }

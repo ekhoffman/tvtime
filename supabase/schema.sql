@@ -11,6 +11,7 @@ create table shows (
   premiered date,
   ended date,
   runtime_minutes int,
+  air_time text, -- TVMaze schedule.time, "HH:MM" 24-hour, null if no regular timeslot
   genres text[] not null default '{}',
   summary text,
   poster_url text,
@@ -164,3 +165,10 @@ create index if not exists watched_episodes_show_id_idx on watched_episodes(show
 -- progress, shown in their own collapsed Specials section on Show Detail).
 alter table episodes alter column episode_number drop not null;
 alter table episodes add column if not exists type text not null default 'regular';
+
+-- ── Migration: show air time ────────────────────────────────────────────────
+-- Run this once in the SQL Editor. Backfills lazily via ensureShowCached's
+-- normal refresh cycle, not a bulk backfill - already-cached shows just show
+-- no air time until their 7-day cache naturally goes stale (or sooner, if
+-- retracked/revisited while stale).
+alter table shows add column if not exists air_time text;

@@ -1,16 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { Poster } from "@/components/ui/Poster";
 import { RewatchModal } from "@/components/ui/RewatchModal";
 import { ShowBadge } from "@/components/ui/ShowBadge";
+import { StartWatchingModal } from "@/components/ui/StartWatchingModal";
+import { UnairedEpisodeModal } from "@/components/ui/UnairedEpisodeModal";
 import { DotsCarousel } from "./DotsCarousel";
+import { useEpisodeSwipeNav } from "./useEpisodeSwipeNav";
 import { episodeCode } from "@/lib/format";
 import { getAdjacentEpisodeIds } from "@/lib/data/episode-utils";
-import { resolveEpisodeWatchCount, resolveEpisodeWatched, useWatchListStore } from "@/lib/state/WatchListStore";
+import { getSeasons, getShowDetail } from "@/lib/data/shows";
+import { findResumePoint, resolveEpisodeWatchCount, resolveEpisodeWatched, useWatchListStore } from "@/lib/state/WatchListStore";
+import { useMarkEpisodeWatched } from "@/lib/state/useMarkEpisodeWatched";
+import { useStartWatchingConfirm } from "@/lib/state/useStartWatchingConfirm";
+import { useUnairedConfirm } from "@/lib/state/useUnairedConfirm";
 import type { EpisodeDetail } from "@/lib/data/types";
 
 function formatAirdate(iso: string) {
@@ -21,20 +28,14 @@ function formatAirdate(iso: string) {
   });
 }
 
-// Minimum horizontal drag distance (px) before a swipe counts as a
-// prev/next navigation, and it must be more horizontal than vertical so it
-// doesn't hijack a vertical scroll of the synopsis body.
-const SWIPE_THRESHOLD_PX = 50;
-
 export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
   const router = useRouter();
   const store = useWatchListStore();
+  const unairedConfirm = useUnairedConfirm();
+  const startWatchingConfirm = useStartWatchingConfirm();
   const [rewatchOpen, setRewatchOpen] = useState(false);
-  const dragStart = useRef<{ x: number; y: number } | null>(null);
 
-  const liveLocation = store.findLiveCard(episode.id);
   const watchedIndex = store.findWatchedIndex(episode.id);
-  const queuedLocation = store.findQueuedEpisode(episode.id);
   // Not every episode corresponds to a card in the Watch List right now (e.g.
   // a special, or any episode of an untracked show) - resolveEpisodeWatched
   // falls back to the store's shared local-override map for that case, same
@@ -44,55 +45,37 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
   const watchCount = resolveEpisodeWatchCount(episode, store);
 
   const { prevId, nextId } = getAdjacentEpisodeIds(episode);
-  const activeIndex = episode.seasonEpisodeIds.indexOf(episode.id);
-
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "ArrowLeft" && prevId) router.replace(`/episode/${prevId}`);
-      if (e.key === "ArrowRight" && nextId) router.replace(`/episode/${nextId}`);
-    }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [prevId, nextId, router]);
-
-  function handlePointerDown(e: React.PointerEvent) {
-    dragStart.current = { x: e.clientX, y: e.clientY };
-  }
-
-  function handlePointerUp(e: React.PointerEvent) {
-    const start = dragStart.current;
-    dragStart.current = null;
-    if (!start) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    if (Math.abs(dx) < SWIPE_THRESHOLD_PX || Math.abs(dx) < Math.abs(dy)) return;
-    // Swipe left (dx < 0) -> next episode; swipe right (dx > 0) -> previous.
-    if (dx < 0 && nextId) router.replace(`/episode/${nextId}`);
-    if (dx > 0 && prevId) router.replace(`/episode/${prevId}`);
-  }
+  const activeIndex = episode.episodeIds.indexOf(episode.id);
+  const { handlePointerDown, handlePointerUp } = useEpisodeSwipeNav(prevId, nextId);
+  const markEpisodeWatched = useMarkEpisodeWatched({
+    store,
+    unairedConfirm,
+    startWatchingConfirm,
+    showId: episode.showId,
+    // Not preloaded here (unlike the Episodes tab, which already has
+    // `seasons`) - only fetched if the user actually picks Start Watching.
+    getResumePoint: async () => {
+      const [show, seasons] = await Promise.all([getShowDetail(episode.showId), getSeasons(episode.showId)]);
+      if (!show) return null;
+      const resume = findResumePoint(seasons, store);
+      return resume ? { show, episode: resume.episode, upcoming: resume.upcoming } : null;
+    },
+  });
 
   function handleCheckmarkTap() {
     if (watched) {
       setRewatchOpen(true);
       return;
     }
-    if (liveLocation) {
-      const nextEpisodeId = store.markWatched(liveLocation.section, liveLocation.index);
-      // Auto-advance to the next queued episode, same as the card updating in
-      // place on the Watch List; if there isn't one, stay put and this sheet
-      // will just re-render showing the now-watched state.
-      if (nextEpisodeId) router.replace(`/episode/${nextEpisodeId}`);
-    } else if (queuedLocation) {
-      // Watching an episode further ahead in the queue than the card's current
-      // one doesn't advance that card - it just shrinks its +N count by one,
-      // since the currently-visible episode is still unwatched.
-      store.markQueuedWatched(queuedLocation);
-    } else {
-      // Not tracked by the store at all - true for every special (they're
-      // never a live/queued Watch List card) and for any other episode
-      // outside the store's knowledge.
-      store.markLocalWatched(episode.id, episode.showId);
-    }
+
+    markEpisodeWatched.markWatched(episode.id, episode.airdate, {
+      onAfterLiveMark: (nextEpisodeId) => {
+        // Auto-advance to the next queued episode, same as the card updating
+        // in place on the Watch List; if there isn't one, stay put and this
+        // sheet will just re-render showing the now-watched state.
+        if (nextEpisodeId) router.replace(`/episode/${nextEpisodeId}`);
+      },
+    });
   }
 
   const watchedLabel = watched ? (watchCount > 1 ? `Rewatched ×${watchCount}` : "Watched") : "Not watched";
@@ -103,7 +86,7 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
     >
-      <DotsCarousel count={episode.seasonEpisodeIds.length} activeIndex={activeIndex} />
+      <DotsCarousel count={episode.episodeIds.length} activeIndex={activeIndex} />
 
       <div className="relative h-[220px] shrink-0">
         <Poster src={episode.imageUrl} alt={episode.name} label="EPISODE STILL" className="h-full w-full" sizes="100vw" />
@@ -176,7 +159,7 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
           </span>
         </div>
         <div className="flex-1" />
-        <Checkmark filled={watched} size={36} onClick={handleCheckmarkTap} />
+        <Checkmark filled={watched} size={36} onClick={handleCheckmarkTap} label={`Mark "${episode.name}" watched`} />
       </div>
 
       <div className="flex-1 overflow-y-auto px-5 py-4">
@@ -207,6 +190,13 @@ export function EpisodeSheetContent({ episode }: { episode: EpisodeDetail }) {
           }
           setRewatchOpen(false);
         }}
+      />
+      <UnairedEpisodeModal open={unairedConfirm.open} onConfirm={unairedConfirm.confirm} onCancel={unairedConfirm.cancel} />
+      <StartWatchingModal
+        open={startWatchingConfirm.open}
+        onStartWatching={startWatchingConfirm.chooseStartWatching}
+        onJustMark={startWatchingConfirm.chooseJustMark}
+        onCancel={startWatchingConfirm.cancel}
       />
     </div>
   );

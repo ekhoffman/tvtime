@@ -5,6 +5,7 @@ import { themeInitScript } from "@/lib/theme/theme-script";
 import { WatchListStoreProvider } from "@/lib/state/WatchListStore";
 import { UserProvider } from "@/lib/state/UserProvider";
 import { getWatchListSections } from "@/lib/data/watch-list";
+import { getThemePreference } from "@/lib/data/settings";
 import { getUser } from "@/lib/data/user";
 import "./globals.css";
 
@@ -36,7 +37,7 @@ export default async function RootLayout({
   // Sheet - mounted simultaneously, since the sheet is a modal over the still-
   // mounted Watch List - share one live copy of this data instead of each
   // holding its own disconnected snapshot.
-  const [watchListSections, user] = await Promise.all([getWatchListSections(), getUser()]);
+  const [watchListSections, user, themePreference] = await Promise.all([getWatchListSections(), getUser(), getThemePreference()]);
 
   return (
     <html lang="en" className={`${figtree.variable} ${jetBrainsMono.variable} h-full antialiased`}>
@@ -45,7 +46,7 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-full flex flex-col font-sans" suppressHydrationWarning>
-        <ThemeProvider>
+        <ThemeProvider initialServerTheme={themePreference}>
           <UserProvider initial={user}>
             <WatchListStoreProvider initial={watchListSections}>
               {children}

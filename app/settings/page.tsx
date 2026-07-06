@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { ChangePasswordModal } from "@/components/settings/ChangePasswordModal";
 import { EditableEmailRow } from "@/components/settings/EditableEmailRow";
 import { SettingsGroup } from "@/components/settings/SettingsGroup";
 import { SettingsRow } from "@/components/settings/SettingsRow";
@@ -13,6 +15,7 @@ import { createClient } from "@/lib/supabase/client";
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const router = useRouter();
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   async function handleSignOut() {
     const supabase = createClient();
@@ -46,7 +49,7 @@ export default function SettingsPage() {
       <div className="px-5 pb-10 pt-2">
         <SettingsGroup label="Account">
           <EditableEmailRow />
-          <SettingsRow label="Change Password" chevron />
+          <SettingsRow label="Change Password" chevron onClick={() => setChangePasswordOpen(true)} />
           <SettingsRow label="Sign Out" destructive isLast onClick={handleSignOut} />
         </SettingsGroup>
 
@@ -63,10 +66,11 @@ export default function SettingsPage() {
         </SettingsGroup>
 
         <SettingsGroup label="Coming Soon" disabled>
-          <SettingsRow label="Import History" />
           <SettingsRow label="Streaming Services" isLast />
         </SettingsGroup>
       </div>
+
+      <ChangePasswordModal open={changePasswordOpen} onClose={() => setChangePasswordOpen(false)} />
     </div>
   );
 }

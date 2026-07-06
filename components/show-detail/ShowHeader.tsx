@@ -186,6 +186,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
                 alt=""
                 fill
                 sizes="100vw"
+                priority
                 className="scale-110 object-cover blur-xl brightness-75"
               />
               <div className="absolute inset-0 flex items-center justify-center py-3.5">
@@ -197,6 +198,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
                   alt={show.name}
                   className="h-full w-[124px] rounded-thumb shadow-xl"
                   sizes="124px"
+                  priority
                 />
               </div>
             </>
@@ -209,13 +211,14 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           />
           <ShowStatusBadge
             tracked={tracked}
+            complete={tracked && watchedAll}
             onClick={handleToggleTracked}
             buttonClassName="absolute bottom-3.5 left-5"
             shadow
           />
           {isEpisodesTab && (
             <div className="absolute bottom-3.5 right-5">
-              <Checkmark filled={watchedAll} size={34} onClick={handleShowCheckmark} />
+              <Checkmark filled={watchedAll} size={34} onClick={handleShowCheckmark} label={`Mark ${show.name} watched`} />
             </div>
           )}
         </div>
@@ -254,7 +257,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
         }}
       >
         <div className="flex justify-center">
-          <ShowStatusBadge tracked={tracked} onClick={handleToggleTracked} />
+          <ShowStatusBadge tracked={tracked} complete={tracked && watchedAll} onClick={handleToggleTracked} />
         </div>
 
         <div className="mt-2 flex items-center gap-1.5">
@@ -271,7 +274,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           </span>
           <div className="flex-1" />
           <div className="flex w-[55px] shrink-0 justify-end gap-[7px]">
-            {isEpisodesTab && <Checkmark filled={watchedAll} size={26} onClick={handleShowCheckmark} />}
+            {isEpisodesTab && <Checkmark filled={watchedAll} size={26} onClick={handleShowCheckmark} label={`Mark ${show.name} watched`} />}
             {tracked && (
               <button type="button" aria-label="More options" onClick={() => setMenuOpen(true)}>
                 <CircleIconButton size={24}>

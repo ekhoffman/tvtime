@@ -30,7 +30,7 @@ export function EpisodeRow({
           </span>
         </div>
       </Link>
-      <Checkmark filled={watched} size={26} onClick={onToggleWatched} />
+      <Checkmark filled={watched} size={26} onClick={onToggleWatched} label={`Mark "${episode.name}" watched`} />
     </div>
   );
 }

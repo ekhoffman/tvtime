@@ -2,10 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { RewatchModal } from "@/components/ui/RewatchModal";
+import { StartWatchingModal } from "@/components/ui/StartWatchingModal";
+import { UnairedEpisodeModal } from "@/components/ui/UnairedEpisodeModal";
 import { COLLAPSED_HEADER_CLEARANCE_PX } from "./ShowHeader";
 import { SeasonRow } from "./SeasonRow";
-import { resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
-import type { Season } from "@/lib/data/types";
+import { findResumePoint, resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
+import { useMarkEpisodeWatched } from "@/lib/state/useMarkEpisodeWatched";
+import { useStartWatchingConfirm } from "@/lib/state/useStartWatchingConfirm";
+import { useUnairedConfirm } from "@/lib/state/useUnairedConfirm";
+import type { Season, Show } from "@/lib/data/types";
 
 type RewatchTarget = {
   seasonIndex: number;
@@ -15,9 +20,21 @@ type RewatchTarget = {
   storeWatchedIndex?: number;
 };
 
-export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
+export function EpisodesView({ show, initialSeasons }: { show: Show; initialSeasons: Season[] }) {
   const store = useWatchListStore();
+  const unairedConfirm = useUnairedConfirm();
+  const startWatchingConfirm = useStartWatchingConfirm();
   const [seasons, setSeasons] = useState(initialSeasons);
+  const markEpisodeWatched = useMarkEpisodeWatched({
+    store,
+    unairedConfirm,
+    startWatchingConfirm,
+    showId: show.id,
+    getResumePoint: () => {
+      const resume = findResumePoint(seasons, store);
+      return resume ? { show, episode: resume.episode, upcoming: resume.upcoming } : null;
+    },
+  });
   const [rewatchTarget, setRewatchTarget] = useState<RewatchTarget | null>(null);
   // Captured once at mount, from the server's initial default-expand choice
   // (the first season with something unwatched) - deliberately not
@@ -87,34 +104,21 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
       return;
     }
 
-    const liveLocation = store.findLiveCard(episodeId);
-    const queuedLocation = store.findQueuedEpisode(episodeId);
-    if (liveLocation) {
-      store.markWatched(liveLocation.section, liveLocation.index);
-      return;
-    }
-    if (queuedLocation) {
-      store.markQueuedWatched(queuedLocation);
-      return;
-    }
-
-    // Not tracked by the store at all - true for every special (they're
-    // never a live/queued Watch List card) and for any other episode outside
-    // the store's knowledge. Routes through the store's shared local-override
-    // map (rather than local-only state) so other views resolving through
-    // resolveEpisodeWatched - e.g. the Episode Sheet - see this immediately.
-    setSeasons((prev) =>
-      prev.map((s, i) =>
-        i === seasonIndex
-          ? {
-              ...s,
-              watchedCount: s.watchedCount + 1,
-              episodes: s.episodes.map((e) => (e.id === episodeId ? { ...e, watched: true } : e)),
-            }
-          : s
-      )
-    );
-    store.markLocalWatched(episodeId, resolved.showId);
+    markEpisodeWatched.markWatched(episodeId, episode.airdate, {
+      onLocalMark: () => {
+        setSeasons((prev) =>
+          prev.map((s, i) =>
+            i === seasonIndex
+              ? {
+                  ...s,
+                  watchedCount: s.watchedCount + 1,
+                  episodes: s.episodes.map((e) => (e.id === episodeId ? { ...e, watched: true } : e)),
+                }
+              : s
+          )
+        );
+      },
+    });
   }
 
   function closeRewatch() {
@@ -207,6 +211,13 @@ export function EpisodesView({ initialSeasons }: { initialSeasons: Season[] }) {
         onClose={closeRewatch}
         onRewatched={handleRewatched}
         onMarkUnwatched={handleMarkUnwatched}
+      />
+      <UnairedEpisodeModal open={unairedConfirm.open} onConfirm={unairedConfirm.confirm} onCancel={unairedConfirm.cancel} />
+      <StartWatchingModal
+        open={startWatchingConfirm.open}
+        onStartWatching={startWatchingConfirm.chooseStartWatching}
+        onJustMark={startWatchingConfirm.chooseJustMark}
+        onCancel={startWatchingConfirm.cancel}
       />
     </div>
   );

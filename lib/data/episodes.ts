@@ -9,15 +9,24 @@ export async function getEpisodeDetail(episodeId: number): Promise<EpisodeDetail
   const { data: episode } = await supabase.from("episodes").select("*, shows(name)").eq("id", episodeId).maybeSingle();
   if (!episode) return null;
 
-  // Specials share a season_id with whatever real season TVMaze logged them
-  // under, but they're shown in their own group on Show Detail (see
-  // getSeasons) - so their dots-carousel adjacency is among other specials
-  // for this show (by airdate, since they're unnumbered), not season_id.
-  // Filtering regular episodes to type="regular" here too keeps specials
-  // from sneaking into a regular episode's carousel via a shared season_id.
-  const { data: seasonEpisodes } =
+  // A regular episode's dots/swipe adjacency is the show's full run (every
+  // season back to back), not just its own season - navigating past the
+  // last episode of one season continues into the next. Specials share a
+  // season_id with whatever real season TVMaze logged them under, but
+  // they're shown in their own group on Show Detail (see getSeasons) - so
+  // their own adjacency is among other specials for this show (by airdate,
+  // since they're unnumbered), not season_id. Filtering regular episodes to
+  // type="regular" here too keeps specials from sneaking into a regular
+  // episode's carousel via a shared season_id.
+  const { data: showEpisodes } =
     episode.type === "regular"
-      ? await supabase.from("episodes").select("id").eq("season_id", episode.season_id).eq("type", "regular").order("episode_number")
+      ? await supabase
+          .from("episodes")
+          .select("id")
+          .eq("show_id", episode.show_id)
+          .eq("type", "regular")
+          .order("season_number")
+          .order("episode_number")
       : await supabase.from("episodes").select("id").eq("show_id", episode.show_id).neq("type", "regular").order("airdate");
 
   const {
@@ -51,6 +60,6 @@ export async function getEpisodeDetail(episodeId: number): Promise<EpisodeDetail
     watched,
     watchCount,
     showName: (episode.shows as unknown as { name: string } | null)?.name ?? "",
-    seasonEpisodeIds: (seasonEpisodes ?? []).map((e) => e.id),
+    episodeIds: (showEpisodes ?? []).map((e) => e.id),
   };
 }

@@ -14,8 +14,15 @@ export function SeasonRow({
   onSeasonCheckmark: () => void;
   onEpisodeCheckmark: (episodeId: number) => void;
 }) {
+  // Completion (checkmark fill/tap) still checks against every episode TVMaze
+  // has logged, aired or not - an actively-airing season isn't "done" just
+  // because you're caught up on what's aired so far.
   const full = season.watchedCount >= season.episodeCount;
-  const percent = (season.watchedCount / season.episodeCount) * 100;
+  // The bar/ratio display, though, only counts unaired episodes once
+  // they're actually watched - see Season.progressTotal. Guarded against
+  // 0/0 (a season announced but nothing in it has aired yet).
+  const percent = season.progressTotal ? (season.watchedCount / season.progressTotal) * 100 : 0;
+  const seasonLabel = season.isSpecials ? "Specials" : `Season ${season.number}`;
 
   return (
     <div className="border-b py-3.5" style={{ borderColor: "var(--color-divider)" }}>
@@ -38,12 +45,12 @@ export function SeasonRow({
           </svg>
         </button>
         <span className="flex-1 text-[15px] font-extrabold" style={{ color: "var(--color-text-primary)" }}>
-          {season.isSpecials ? "Specials" : `Season ${season.number}`}
+          {seasonLabel}
         </span>
         <span className="font-mono text-xs font-semibold" style={{ color: "var(--color-text-secondary)" }}>
-          {season.watchedCount}/{season.episodeCount}
+          {season.watchedCount}/{season.progressTotal}
         </span>
-        <Checkmark filled={full} size={26} onClick={onSeasonCheckmark} />
+        <Checkmark filled={full} size={26} onClick={onSeasonCheckmark} label={`Mark ${seasonLabel} watched`} />
       </div>
       <div className="mt-2.5">
         <ProgressBar percent={percent} thickness={4} />

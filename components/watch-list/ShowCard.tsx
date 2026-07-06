@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { Poster } from "@/components/ui/Poster";
@@ -11,32 +11,40 @@ import type { WatchListCard } from "@/lib/data/types";
 export function ShowCard({
   card,
   onToggleWatched,
+  priority = false,
 }: {
   card: WatchListCard;
   onToggleWatched: () => void;
+  /** For the first few cards actually visible in the initial viewport. */
+  priority?: boolean;
 }) {
-  const router = useRouter();
   const { show, episode, watched, watchCount, upcomingEpisodes, badge } = card;
 
   return (
     <div
-      className="animate-card-in mb-2 flex items-center gap-3 rounded-card p-2.5"
+      className="animate-card-in relative mb-2 flex items-center gap-3 rounded-card p-2.5"
       style={{ background: "var(--color-card)", opacity: watched ? "var(--watched-opacity)" : 1 }}
     >
-      {/* Not an <a> - the show badge below is a real link and can't nest inside one. */}
-      <div
-        role="link"
-        tabIndex={0}
-        onClick={() => router.push(`/episode/${episode.id}`)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") router.push(`/episode/${episode.id}`);
-        }}
-        className="flex flex-1 cursor-pointer items-center gap-3 min-w-0"
-      >
-        <Poster src={show.posterUrl} alt={show.name} label="POSTER" className="h-20 w-14 rounded-thumb" sizes="56px" />
+      {/* "Stretched link" tap target for the whole card, sitting behind (z-0)
+          the show badge and checkmark below (both z-10) - those stay
+          independently clickable/focusable on top of it rather than nested
+          inside it, avoiding an invalid link-in-link ARIA tree (the previous
+          role="link" div wrapping ShowBadge's real <a> had this problem even
+          though it wasn't a literal <a>-in-<a>). The poster/text column has
+          pointer-events disabled so clicks there fall through to this link;
+          ShowBadge re-enables its own so it isn't swallowed by that. */}
+      <Link
+        href={`/episode/${episode.id}`}
+        aria-label={`${show.name}: ${episode.name}`}
+        className="absolute inset-0 z-0 rounded-card"
+      />
+      <div className="relative z-10 flex flex-1 items-center gap-3 min-w-0 pointer-events-none">
+        <Poster src={show.posterUrl} alt={show.name} label="POSTER" className="h-20 w-14 rounded-thumb" sizes="56px" priority={priority} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <ShowBadge showId={show.id} name={show.name} />
+            <span className="pointer-events-auto">
+              <ShowBadge showId={show.id} name={show.name} />
+            </span>
             {badge && <Badge variant="accent">{badge}</Badge>}
           </div>
           <div className="flex items-center gap-2">
@@ -50,8 +58,8 @@ export function ShowCard({
           </span>
         </div>
       </div>
-      <div className="relative shrink-0">
-        <Checkmark filled={watched} size={30} onClick={onToggleWatched} />
+      <div className="relative z-10 shrink-0">
+        <Checkmark filled={watched} size={30} onClick={onToggleWatched} label={`Mark "${episode.name}" watched`} />
         {watched && watchCount > 1 && (
           <span
             className="absolute -right-2.5 -top-2 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold"

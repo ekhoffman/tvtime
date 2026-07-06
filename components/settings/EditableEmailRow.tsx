@@ -49,14 +49,17 @@ export function EditableEmailRow({ isLast = false }: { isLast?: boolean }) {
       style={{ borderBottom: isLast ? "none" : "1px solid var(--color-divider)" }}
     >
       <div className="flex items-center justify-between">
-        <span className="shrink-0 text-sm font-bold" style={{ color: "var(--color-text-primary)" }}>
+        <label htmlFor="email-input" className="shrink-0 text-sm font-bold" style={{ color: "var(--color-text-primary)" }}>
           Email
-        </span>
+        </label>
         {editing ? (
           <input
+            id="email-input"
             type="email"
             value={draft}
             autoFocus
+            autoComplete="email"
+            aria-describedby={error ? "email-error" : undefined}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={commit}
             onKeyDown={(e) => {
@@ -81,7 +84,7 @@ export function EditableEmailRow({ isLast = false }: { isLast?: boolean }) {
         )}
       </div>
       {error && (
-        <span className="text-right text-xs font-semibold" style={{ color: "var(--color-destructive)" }}>
+        <span id="email-error" role="alert" className="text-right text-xs font-semibold" style={{ color: "var(--color-destructive)" }}>
           {error}
         </span>
       )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 export type ActionSheetAction = {
@@ -20,12 +21,36 @@ const TONE_COLOR: Record<NonNullable<ActionSheetAction["tone"]>, string> = {
 export function ActionSheet({
   open,
   onClose,
+  message,
   actions,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Optional context line shown above the actions (e.g. a confirmation prompt). */
+  message?: string;
   actions: ActionSheetAction[];
 }) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const previouslyFocused = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  // Same reasoning as BottomSheet: without moving focus into the sheet, the
+  // element that triggered it keeps DOM focus underneath the scrim.
+  useEffect(() => {
+    if (!open) return;
+    previouslyFocused.current = document.activeElement as HTMLElement | null;
+    sheetRef.current?.focus();
+    return () => previouslyFocused.current?.focus();
+  }, [open]);
+
   if (!open) return null;
 
   return createPortal(
@@ -37,8 +62,22 @@ export function ActionSheet({
         className="absolute inset-0 h-full w-full"
         style={{ background: "rgba(0,0,0,0.45)" }}
       />
-      <div className="relative flex flex-col gap-2">
+      <div
+        ref={sheetRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        className="relative flex flex-col gap-2 outline-none"
+      >
         <div className="overflow-hidden rounded-card" style={{ background: "var(--color-card)" }}>
+          {message && (
+            <p
+              className="border-b px-4 py-3.5 text-center text-[13px] font-semibold"
+              style={{ color: "var(--color-text-secondary)", borderColor: "var(--color-divider)" }}
+            >
+              {message}
+            </p>
+          )}
           {actions.map((action, i) => (
             <button
               key={action.label}

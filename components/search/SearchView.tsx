@@ -10,17 +10,33 @@ import { getSeasons } from "@/lib/data/shows";
 import { findResumePoint, useWatchListStore } from "@/lib/state/WatchListStore";
 import type { SearchResult } from "@/lib/data/types";
 
+// Enough to fill a typical phone viewport without over-rendering - same
+// reasoning as WatchListView's own skeleton count, not tied to how many
+// Popular Shows results actually come back.
+const POPULAR_SKELETON_COUNT = 6;
+
 export function SearchView() {
   const store = useWatchListStore();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [popularShows, setPopularShows] = useState<SearchResult[]>([]);
+  const [popularShowsLoaded, setPopularShowsLoaded] = useState(false);
   // The query `results` actually corresponds to - lets the render below tell
   // "haven't searched this query yet (still typing/debouncing/in flight)"
   // apart from "confirmed zero results", instead of the leftover `results`
   // from the previous completed search reading as a false "No shows found"
   // for whatever's been typed since.
   const [resultsQuery, setResultsQuery] = useState("");
+
+  // The tab switch to Search is a client-side navigation, not a full page
+  // load - the browser doesn't reset window scroll on its own for that (see
+  // ShowHeader's identical fix), so without this, switching tabs while
+  // scrolled down on the Watch List (e.g. down at Watch Next) leaves Search
+  // opening at that same scroll position, its own top hidden behind the
+  // sticky tab header.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -50,7 +66,10 @@ export function SearchView() {
   useEffect(() => {
     let active = true;
     getPopularShows().then((r) => {
-      if (active) setPopularShows(r);
+      if (active) {
+        setPopularShows(r);
+        setPopularShowsLoaded(true);
+      }
     });
     return () => {
       active = false;
@@ -99,6 +118,7 @@ export function SearchView() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search shows"
+            aria-label="Search shows"
             className="w-full bg-transparent text-[15px] font-semibold outline-none"
             style={{ color: "var(--color-text-primary)" }}
           />
@@ -109,9 +129,16 @@ export function SearchView() {
         {trimmedQuery === "" ? (
           <>
             <SectionLabel>Popular Shows</SectionLabel>
-            {popularShows.map((result) => (
-              <SearchResultRow key={result.id} result={result} onToggleTracked={() => handleToggleTracked(result)} />
-            ))}
+            {popularShowsLoaded
+              ? popularShows.map((result) => (
+                  <SearchResultRow
+                    key={result.id}
+                    result={result}
+                    complete={store.isShowComplete(result.id)}
+                    onToggleTracked={() => handleToggleTracked(result)}
+                  />
+                ))
+              : Array.from({ length: POPULAR_SKELETON_COUNT }, (_, i) => <SearchResultSkeleton key={i} />)}
           </>
         ) : searching ? (
           <>
@@ -125,7 +152,12 @@ export function SearchView() {
           </p>
         ) : (
           results.map((result) => (
-            <SearchResultRow key={result.id} result={result} onToggleTracked={() => handleToggleTracked(result)} />
+            <SearchResultRow
+              key={result.id}
+              result={result}
+              complete={store.isShowComplete(result.id)}
+              onToggleTracked={() => handleToggleTracked(result)}
+            />
           ))
         )}
       </div>

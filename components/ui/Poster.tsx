@@ -12,6 +12,7 @@ export function Poster({
   tileSize,
   className = "",
   sizes = "200px",
+  priority = false,
 }: {
   src?: string;
   alt: string;
@@ -19,12 +20,15 @@ export function Poster({
   tileSize?: number;
   className?: string;
   sizes?: string;
+  /** Skips lazy-load deferral for images known to be above the fold (e.g.
+   *  the Show Detail header, or the first few Watch List cards). */
+  priority?: boolean;
 }) {
   if (!src) return <PosterPlaceholder label={label} tileSize={tileSize} className={className} />;
 
   return (
     <div className={`relative shrink-0 overflow-hidden ${className}`}>
-      <Image src={src} alt={alt} fill sizes={sizes} className="object-cover" />
+      <Image src={src} alt={alt} fill sizes={sizes} priority={priority} className="object-cover" />
     </div>
   );
 }

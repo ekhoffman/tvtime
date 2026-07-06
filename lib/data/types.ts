@@ -1,6 +1,5 @@
-// Shared repository-layer types. Phase 1 implementations (lib/mock/*) and Phase 3
-// Supabase-backed implementations (lib/data/*) both return these same shapes, so
-// components never need to change when the backend swap happens.
+// Shared repository-layer types returned by the Supabase-backed implementations
+// in lib/data/*.
 
 export type UserProfile = {
   email: string;
@@ -60,8 +59,18 @@ export type Season = {
   id: number;
   showId: number;
   number: number;
+  /** Every regular episode TVMaze has logged for this season, aired or not -
+   *  used for completion checks (season checkmark fill/tap, auto-expand),
+   *  which should still treat a season with unaired episodes left as
+   *  unfinished. */
   episodeCount: number;
   watchedCount: number;
+  /** Denominator for the progress bar/ratio display specifically: aired
+   *  episodes, plus any unaired one someone's confirmed watching anyway (see
+   *  the Unaired Episode modal) - excludes plain unaired-and-unwatched
+   *  episodes, so an actively-airing season doesn't read as permanently
+   *  stuck at a low percent. */
+  progressTotal: number;
   expanded: boolean;
   /** True for the synthetic "Specials" group (id -1) appended after the last real season. */
   isSpecials: boolean;
@@ -93,10 +102,12 @@ export type SearchResult = ShowSummary & {
   tracked: boolean;
 };
 
-/** Full detail for the Episode Bottom Sheet, including season adjacency for the dots carousel. */
+/** Full detail for the Episode Bottom Sheet, including adjacency for the dots carousel. */
 export type EpisodeDetail = EpisodeWithWatchState & {
   showName: string;
-  /** ordered episode ids for every episode in this season, for dots + swipe adjacency */
-  seasonEpisodeIds: number[];
+  /** Ordered ids for dots + swipe adjacency: every regular episode of the
+   *  show (spanning all seasons, not just this one) for a regular episode,
+   *  or every special for the show for a special - see getEpisodeDetail. */
+  episodeIds: number[];
 };
 

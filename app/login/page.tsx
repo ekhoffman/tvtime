@@ -55,6 +55,8 @@ export default function LoginPage() {
           <input
             type="email"
             value={email}
+            autoComplete="email"
+            aria-describedby={error ? "login-error" : undefined}
             onChange={(e) => setEmail(e.target.value)}
             className="rounded-chip px-4 py-3.5 text-[15px] font-semibold outline-none"
             style={{ background: "var(--color-card)", color: "var(--color-text-primary)" }}
@@ -68,6 +70,8 @@ export default function LoginPage() {
           <input
             type="password"
             value={password}
+            autoComplete="current-password"
+            aria-describedby={error ? "login-error" : undefined}
             onChange={(e) => setPassword(e.target.value)}
             className="rounded-chip px-4 py-3.5 text-[15px] font-bold tracking-widest outline-none"
             style={{ background: "var(--color-card)", color: "var(--color-text-primary)" }}
@@ -75,7 +79,7 @@ export default function LoginPage() {
         </label>
 
         {error && (
-          <p className="mb-3.5 text-[13px] font-semibold" style={{ color: "var(--color-destructive)" }}>
+          <p id="login-error" role="alert" className="mb-3.5 text-[13px] font-semibold" style={{ color: "var(--color-destructive)" }}>
             {error}
           </p>
         )}

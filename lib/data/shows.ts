@@ -2,8 +2,10 @@
 
 import { cache } from "react";
 import type { CastMember, Episode, EpisodeWithWatchState, Season, Show } from "@/lib/data/types";
+import { hasAired } from "@/lib/data/episode-utils";
+import { formatAirTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
-import { getShowFull, searchShows, type TvMazeShowFull } from "@/lib/tvmaze/client";
+import { getShowCast, getShowFull, searchShows, type TvMazeCastCredit, type TvMazeShowFull } from "@/lib/tvmaze/client";
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -33,6 +35,28 @@ async function resolveDisplayName(full: TvMazeShowFull): Promise<string> {
   return hasCollision ? `${full.name} (${countryCode})` : full.name;
 }
 
+// No stable TVMaze id for a cast credit, so refresh by replacing wholesale.
+// Shared by the full refresh below and the lightweight backfill in
+// ensureShowCached, so a show that somehow ended up with zero cast_members
+// (e.g. seeded directly rather than through this function, or an earlier
+// insert that failed after the show row itself had already been marked
+// fresh) gets fixed without needing a full show/episodes re-fetch.
+async function cacheCast(showId: number, cast: TvMazeCastCredit[]): Promise<void> {
+  const supabase = await createClient();
+  await supabase.from("cast_members").delete().eq("show_id", showId);
+  if (cast.length === 0) return;
+  const { error } = await supabase.from("cast_members").insert(
+    cast.map((c, index) => ({
+      show_id: showId,
+      person_name: c.person.name,
+      character_name: c.character.name,
+      image_url: c.person.image?.medium ?? null,
+      sort_order: index,
+    })),
+  );
+  if (error) throw new Error(`Failed to cache cast for show ${showId}: ${error.message}`);
+}
+
 // First fetch of any show triggers a full TVMaze fetch (show + seasons +
 // episodes + cast in one call) and caches it; later reads just hit Supabase
 // until the cache goes stale (PRD §4 caching strategy). Wrapped in React's
@@ -42,10 +66,29 @@ async function resolveDisplayName(full: TvMazeShowFull): Promise<string> {
 // single execution instead of racing each other's cast_members delete+insert.
 export const ensureShowCached = cache(async (showId: number): Promise<void> => {
   const supabase = await createClient();
-  const { data: cached } = await supabase.from("shows").select("tvmaze_updated_at").eq("id", showId).maybeSingle();
+  const [{ data: cached }, { count: castCount }] = await Promise.all([
+    supabase.from("shows").select("tvmaze_updated_at").eq("id", showId).maybeSingle(),
+    supabase.from("cast_members").select("id", { count: "exact", head: true }).eq("show_id", showId),
+  ]);
 
   const isStale = !cached || Date.now() - new Date(cached.tvmaze_updated_at).getTime() > CACHE_TTL_MS;
-  if (!isStale) return;
+  if (!isStale) {
+    // Cheap, cast-only backfill for a show that's otherwise fully cached -
+    // covers shows that predate cast_members, or were seeded directly. Not
+    // folded into the staleness check itself: a show with genuinely no cast
+    // on TVMaze would otherwise force a full re-fetch on every single view.
+    // Best-effort: this is the fast, no-network path for every other show on
+    // every other page view, so a flaky TVMaze request here shouldn't take
+    // the whole page down - it'll just retry next visit since castCount stays 0.
+    if (!castCount) {
+      try {
+        await cacheCast(showId, await getShowCast(showId));
+      } catch (err) {
+        console.error(`Cast backfill failed for show ${showId}`, err);
+      }
+    }
+    return;
+  }
 
   const full = await getShowFull(showId);
   if (!full) {
@@ -63,6 +106,7 @@ export const ensureShowCached = cache(async (showId: number): Promise<void> => {
     premiered: toDateOrNull(full.premiered),
     ended: toDateOrNull(full.ended),
     runtime_minutes: full.averageRuntime,
+    air_time: full.schedule.time || null,
     genres: full.genres,
     summary: stripHtml(full.summary),
     poster_url: full.image?.original ?? full.image?.medium ?? null,
@@ -91,6 +135,25 @@ export const ensureShowCached = cache(async (showId: number): Promise<void> => {
     if (error) throw new Error(`Failed to cache seasons for show ${full.id}: ${error.message}`);
   }
 
+  // Upserts by TVMaze ID (below) silently absorbs a renumbered episode and
+  // can't detect a deleted one at all - both are rare per PRD §10, but worth
+  // a log line to notice when they happen rather than a season quietly
+  // reading wrong until someone notices by eye.
+  const { data: existingEpisodes } = await supabase.from("episodes").select("id, season_number, episode_number").eq("show_id", full.id);
+  if (existingEpisodes && existingEpisodes.length > 0) {
+    const freshById = new Map(episodes.map((e) => [e.id, e]));
+    for (const existing of existingEpisodes) {
+      const fresh = freshById.get(existing.id);
+      if (!fresh) {
+        console.warn(`[ensureShowCached] episode ${existing.id} (show ${full.id}) is gone from TVMaze's response - deleted upstream?`);
+      } else if (fresh.season !== existing.season_number || fresh.number !== existing.episode_number) {
+        console.warn(
+          `[ensureShowCached] episode ${existing.id} (show ${full.id}) renumbered: was S${existing.season_number}E${existing.episode_number}, now S${fresh.season}E${fresh.number}`,
+        );
+      }
+    }
+  }
+
   // Episodes with no matching season entry (rare) would violate the
   // not-null season_id FK — skip those rather than failing the whole batch.
   const cacheableEpisodes = episodes.filter((e) => seasonIdByNumber.has(e.season));
@@ -114,21 +177,7 @@ export const ensureShowCached = cache(async (showId: number): Promise<void> => {
     if (error) throw new Error(`Failed to cache episodes for show ${full.id}: ${error.message}`);
   }
 
-  // No stable TVMaze id for a cast credit, so refresh by replacing wholesale.
-  await supabase.from("cast_members").delete().eq("show_id", full.id);
-  const cast = full._embedded.cast;
-  if (cast.length > 0) {
-    const { error } = await supabase.from("cast_members").insert(
-      cast.map((c, index) => ({
-        show_id: full.id,
-        person_name: c.person.name,
-        character_name: c.character.name,
-        image_url: c.person.image?.medium ?? null,
-        sort_order: index,
-      })),
-    );
-    if (error) throw new Error(`Failed to cache cast for show ${full.id}: ${error.message}`);
-  }
+  await cacheCast(full.id, full._embedded.cast);
 });
 
 export const getShowDetail = cache(async (showId: number): Promise<Show | null> => {
@@ -139,30 +188,51 @@ export const getShowDetail = cache(async (showId: number): Promise<Show | null> 
     data: { user },
   } = await supabase.auth.getUser();
 
+  // Date-only, matching getWatchListSections' own `airdate <= today` convention.
+  const today = new Date().toISOString().slice(0, 10);
+
   // watched_episodes now carries show_id directly, so this no longer depends
-  // on the episode ids fetched below - all five queries run concurrently
-  // instead of watchedCount waiting on a prior round trip. Both episode
+  // on the episode ids fetched below - all six queries run concurrently
+  // instead of watchedCount waiting on a prior round trip. All three episode
   // counts are filtered to type="regular" - specials don't count toward
   // progress (TV Time didn't count them either, and TVMaze itself excludes
   // them from an episode's "position" in a season).
-  const [{ data: show }, { count: seasonsCount }, { data: tracked }, { count: totalEpisodes }, { count: watchedCount }] = await Promise.all([
-    supabase.from("shows").select("*").eq("id", showId).maybeSingle(),
-    supabase.from("seasons").select("id", { count: "exact", head: true }).eq("show_id", showId),
-    user
-      ? supabase.from("tracked_shows").select("id").eq("user_id", user.id).eq("show_id", showId).is("removed_at", null).maybeSingle()
-      : Promise.resolve({ data: null }),
-    supabase.from("episodes").select("id", { count: "exact", head: true }).eq("show_id", showId).eq("type", "regular"),
-    user
-      ? supabase
-          .from("watched_episodes")
-          .select("id, episodes!inner(type)", { count: "exact", head: true })
-          .eq("user_id", user.id)
-          .eq("show_id", showId)
-          .eq("episodes.type", "regular")
-      : Promise.resolve({ count: 0 }),
-  ]);
+  const [{ data: show }, { count: seasonsCount }, { data: tracked }, { count: airedEpisodes }, { count: watchedCount }, { count: unairedWatchedCount }] =
+    await Promise.all([
+      supabase.from("shows").select("*").eq("id", showId).maybeSingle(),
+      supabase.from("seasons").select("id", { count: "exact", head: true }).eq("show_id", showId),
+      user
+        ? supabase.from("tracked_shows").select("id").eq("user_id", user.id).eq("show_id", showId).is("removed_at", null).maybeSingle()
+        : Promise.resolve({ data: null }),
+      // The progress bar's denominator: only episodes that have actually
+      // aired count toward it, so tracking a show early doesn't show a
+      // permanently-stuck-at-1% bar against dozens of unaired episodes.
+      supabase.from("episodes").select("id", { count: "exact", head: true }).eq("show_id", showId).eq("type", "regular").lte("airdate", today),
+      user
+        ? supabase
+            .from("watched_episodes")
+            .select("id, episodes!inner(type)", { count: "exact", head: true })
+            .eq("user_id", user.id)
+            .eq("show_id", showId)
+            .eq("episodes.type", "regular")
+        : Promise.resolve({ count: 0 }),
+      // Confirmed-watched-anyway despite not having aired (see the Unaired
+      // Episode confirm modal) still needs to count toward the denominator -
+      // otherwise marking one watched could push progress past 100%.
+      user
+        ? supabase
+            .from("watched_episodes")
+            .select("id, episodes!inner(type, airdate)", { count: "exact", head: true })
+            .eq("user_id", user.id)
+            .eq("show_id", showId)
+            .eq("episodes.type", "regular")
+            .or(`airdate.is.null,airdate.gt.${today}`, { foreignTable: "episodes" })
+        : Promise.resolve({ count: 0 }),
+    ]);
 
   if (!show) return null;
+
+  const progressTotal = (airedEpisodes ?? 0) + (unairedWatchedCount ?? 0);
 
   return {
     id: show.id,
@@ -176,13 +246,14 @@ export const getShowDetail = cache(async (showId: number): Promise<Show | null> 
     genres: show.genres ?? [],
     summary: show.summary ?? "",
     runtimeMinutes: show.runtime_minutes ?? 0,
+    airTime: show.air_time ? (formatAirTime(show.air_time) ?? undefined) : undefined,
     backdropUrl: show.backdrop_url ?? undefined,
     watchStatus: tracked ? "Watching" : "Not Watching",
-    progressPercent: totalEpisodes ? Math.round(((watchedCount ?? 0) / totalEpisodes) * 100) : 0,
+    progressPercent: progressTotal ? Math.round(((watchedCount ?? 0) / progressTotal) * 100) : 0,
   };
 });
 
-export async function getCastMembers(showId: number): Promise<CastMember[]> {
+export const getCastMembers = cache(async (showId: number): Promise<CastMember[]> => {
   const supabase = await createClient();
   await ensureShowCached(showId);
 
@@ -194,7 +265,7 @@ export async function getCastMembers(showId: number): Promise<CastMember[]> {
     character: c.character_name,
     imageUrl: c.image_url ?? undefined,
   }));
-}
+});
 
 export const getSeasons = cache(async (showId: number): Promise<Season[]> => {
   const supabase = await createClient();
@@ -248,6 +319,11 @@ export const getSeasons = cache(async (showId: number): Promise<Season[]> => {
       number: s.number,
       episodeCount: s.episode_count,
       watchedCount: episodes.filter((e) => e.watched).length,
+      // Unaired episodes don't count toward the progress bar's denominator
+      // unless someone's actually confirmed watching one anyway (the Unaired
+      // Episode modal) - otherwise a currently-airing season would be stuck
+      // showing e.g. 3/22 all season.
+      progressTotal: episodes.filter((e) => hasAired(e.airdate) || e.watched).length,
       isSpecials: false,
       episodes,
     };
@@ -276,6 +352,7 @@ export const getSeasons = cache(async (showId: number): Promise<Season[]> => {
       number: highestSeasonNumber + 1,
       episodeCount: specialEpisodes.length,
       watchedCount: specialEpisodes.filter((e) => e.watched).length,
+      progressTotal: specialEpisodes.filter((e) => hasAired(e.airdate) || e.watched).length,
       expanded: false,
       isSpecials: true,
       episodes: specialEpisodes,
