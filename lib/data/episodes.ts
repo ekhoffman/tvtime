@@ -1,10 +1,8 @@
-"use server";
-
 import type { EpisodeDetail } from "@/lib/data/types";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/client";
 
 export async function getEpisodeDetail(episodeId: number): Promise<EpisodeDetail | null> {
-  const supabase = await createClient();
+  const supabase = createClient();
 
   const { data: episode } = await supabase.from("episodes").select("*, shows(name)").eq("id", episodeId).maybeSingle();
   if (!episode) return null;

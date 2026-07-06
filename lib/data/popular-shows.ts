@@ -1,5 +1,3 @@
-"use server";
-
 import type { SearchResult } from "@/lib/data/types";
 import { getShowDetail } from "@/lib/data/shows";
 

@@ -1,10 +1,7 @@
-"use server";
-
-import { cache } from "react";
 import type { CastMember, Episode, EpisodeWithWatchState, Season, Show } from "@/lib/data/types";
 import { hasAired } from "@/lib/data/episode-utils";
 import { formatAirTime } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/client";
 import { getShowCast, getShowFull, searchShows, type TvMazeCastCredit, type TvMazeShowFull } from "@/lib/tvmaze/client";
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -42,7 +39,7 @@ async function resolveDisplayName(full: TvMazeShowFull): Promise<string> {
 // insert that failed after the show row itself had already been marked
 // fresh) gets fixed without needing a full show/episodes re-fetch.
 async function cacheCast(showId: number, cast: TvMazeCastCredit[]): Promise<void> {
-  const supabase = await createClient();
+  const supabase = createClient();
   await supabase.from("cast_members").delete().eq("show_id", showId);
   if (cast.length === 0) return;
   const { error } = await supabase.from("cast_members").insert(
@@ -59,13 +56,32 @@ async function cacheCast(showId: number, cast: TvMazeCastCredit[]): Promise<void
 
 // First fetch of any show triggers a full TVMaze fetch (show + seasons +
 // episodes + cast in one call) and caches it; later reads just hit Supabase
-// until the cache goes stale (PRD §4 caching strategy). Wrapped in React's
-// cache() and keyed only on showId (not a passed-in client) so the several
-// independent callers below - getShowDetail/getSeasons/getCastMembers can
-// all be in flight for the same show within one request - collapse into a
-// single execution instead of racing each other's cast_members delete+insert.
-export const ensureShowCached = cache(async (showId: number): Promise<void> => {
-  const supabase = await createClient();
+// until the cache goes stale (PRD §4 caching strategy).
+//
+// In-flight de-dup: getShowDetail/getCastMembers/getSeasons all call this
+// first, and in a client SPA they can genuinely run concurrently (e.g. two
+// components mounting together on the same showId route) - without this,
+// concurrent calls would race cacheCast's non-idempotent delete+insert on
+// cast_members. Memoizing the in-flight PROMISE (not the result) per showId
+// means concurrent callers share one execution; the `.finally()` eviction
+// matters - without it, a later, genuinely separate visit after this
+// promise has settled would incorrectly keep returning the stale resolved
+// promise forever instead of re-running the staleness check.
+const inFlightEnsureShowCached = new Map<number, Promise<void>>();
+
+export async function ensureShowCached(showId: number): Promise<void> {
+  const existing = inFlightEnsureShowCached.get(showId);
+  if (existing) return existing;
+
+  const promise = ensureShowCachedUncached(showId).finally(() => {
+    inFlightEnsureShowCached.delete(showId);
+  });
+  inFlightEnsureShowCached.set(showId, promise);
+  return promise;
+}
+
+async function ensureShowCachedUncached(showId: number): Promise<void> {
+  const supabase = createClient();
   const [{ data: cached }, { count: castCount }] = await Promise.all([
     supabase.from("shows").select("tvmaze_updated_at").eq("id", showId).maybeSingle(),
     supabase.from("cast_members").select("id", { count: "exact", head: true }).eq("show_id", showId),
@@ -185,10 +201,10 @@ export const ensureShowCached = cache(async (showId: number): Promise<void> => {
   }
 
   await cacheCast(full.id, full._embedded.cast);
-});
+}
 
-export const getShowDetail = cache(async (showId: number): Promise<Show | null> => {
-  const supabase = await createClient();
+export async function getShowDetail(showId: number): Promise<Show | null> {
+  const supabase = createClient();
   await ensureShowCached(showId);
 
   const {
@@ -258,10 +274,10 @@ export const getShowDetail = cache(async (showId: number): Promise<Show | null> 
     watchStatus: tracked ? "Watching" : "Not Watching",
     progressPercent: progressTotal ? Math.round(((watchedCount ?? 0) / progressTotal) * 100) : 0,
   };
-});
+}
 
-export const getCastMembers = cache(async (showId: number): Promise<CastMember[]> => {
-  const supabase = await createClient();
+export async function getCastMembers(showId: number): Promise<CastMember[]> {
+  const supabase = createClient();
   await ensureShowCached(showId);
 
   const { data } = await supabase.from("cast_members").select("*").eq("show_id", showId).order("sort_order");
@@ -272,10 +288,10 @@ export const getCastMembers = cache(async (showId: number): Promise<CastMember[]
     character: c.character_name,
     imageUrl: c.image_url ?? undefined,
   }));
-});
+}
 
-export const getSeasons = cache(async (showId: number): Promise<Season[]> => {
-  const supabase = await createClient();
+export async function getSeasons(showId: number): Promise<Season[]> {
+  const supabase = createClient();
   await ensureShowCached(showId);
 
   const {
@@ -367,4 +383,4 @@ export const getSeasons = cache(async (showId: number): Promise<Season[]> => {
   }
 
   return seasons;
-});
+}

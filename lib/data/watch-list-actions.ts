@@ -1,12 +1,10 @@
-"use server";
-
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/client";
 import { ensureShowCached } from "@/lib/data/shows";
 import { toShowSummary, WATCHED_PAGE_SIZE } from "@/lib/data/watch-list";
 import type { WatchListCard } from "@/lib/data/types";
 
 async function requireUserId(): Promise<string> {
-  const supabase = await createClient();
+  const supabase = createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -16,7 +14,7 @@ async function requireUserId(): Promise<string> {
 
 export async function trackShow(showId: number): Promise<void> {
   const [userId] = await Promise.all([requireUserId(), ensureShowCached(showId)]);
-  const supabase = await createClient();
+  const supabase = createClient();
 
   const { error } = await supabase
     .from("tracked_shows")
@@ -26,7 +24,7 @@ export async function trackShow(showId: number): Promise<void> {
 
 export async function untrackShow(showId: number): Promise<void> {
   const userId = await requireUserId();
-  const supabase = await createClient();
+  const supabase = createClient();
 
   const { error } = await supabase
     .from("tracked_shows")
@@ -38,7 +36,7 @@ export async function untrackShow(showId: number): Promise<void> {
 
 export async function markEpisodeWatched(episodeId: number, showId: number): Promise<void> {
   const userId = await requireUserId();
-  const supabase = await createClient();
+  const supabase = createClient();
 
   // ignoreDuplicates: marking an already-watched episode watched again is a
   // no-op, not a reset of its existing watch_count - that's incrementRewatch's job.
@@ -53,7 +51,7 @@ export async function markEpisodeWatched(episodeId: number, showId: number): Pro
 
 export async function unmarkEpisodeWatched(episodeId: number): Promise<void> {
   const userId = await requireUserId();
-  const supabase = await createClient();
+  const supabase = createClient();
 
   const { error } = await supabase.from("watched_episodes").delete().eq("user_id", userId).eq("episode_id", episodeId);
   if (error) throw new Error(`Failed to unmark episode ${episodeId}: ${error.message}`);
@@ -61,7 +59,7 @@ export async function unmarkEpisodeWatched(episodeId: number): Promise<void> {
 
 export async function incrementRewatch(episodeId: number, showId: number): Promise<void> {
   const userId = await requireUserId();
-  const supabase = await createClient();
+  const supabase = createClient();
 
   const { data: existing } = await supabase
     .from("watched_episodes")
@@ -88,7 +86,7 @@ export async function incrementRewatch(episodeId: number, showId: number): Promi
 export async function markSeasonWatched(showId: number, episodeIds: number[]): Promise<void> {
   if (episodeIds.length === 0) return;
   const userId = await requireUserId();
-  const supabase = await createClient();
+  const supabase = createClient();
 
   const { error } = await supabase.from("watched_episodes").upsert(
     episodeIds.map((episodeId) => ({
@@ -106,7 +104,7 @@ export async function markSeasonWatched(showId: number, episodeIds: number[]): P
 export async function unwatchSeason(episodeIds: number[]): Promise<void> {
   if (episodeIds.length === 0) return;
   const userId = await requireUserId();
-  const supabase = await createClient();
+  const supabase = createClient();
 
   const { error } = await supabase.from("watched_episodes").delete().eq("user_id", userId).in("episode_id", episodeIds);
   if (error) throw new Error(`Failed to unwatch season: ${error.message}`);
@@ -119,7 +117,7 @@ export async function unwatchSeason(episodeIds: number[]): Promise<void> {
 // the next (older) page.
 export async function getMoreWatchedEpisodes(loadedCount: number): Promise<{ cards: WatchListCard[]; hasMore: boolean }> {
   const userId = await requireUserId();
-  const supabase = await createClient();
+  const supabase = createClient();
 
   // !inner (not a plain embed) so the type="regular" filter below can apply
   // to the joined episodes row - a watched special should never resurface

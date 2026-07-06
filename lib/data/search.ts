@@ -1,14 +1,12 @@
-"use server";
-
 import type { SearchResult } from "@/lib/data/types";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/client";
 import { searchShows as searchTvMazeShows } from "@/lib/tvmaze/client";
 
 export async function searchShows(query: string): Promise<SearchResult[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  const supabase = await createClient();
+  const supabase = createClient();
   const [shows, {
     data: { user },
   }] = await Promise.all([searchTvMazeShows(trimmed), supabase.auth.getUser()]);

@@ -1,5 +1,5 @@
 import type { Episode, ShowSummary, WatchListCard, WatchListSections } from "@/lib/data/types";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/client";
 
 const DEFAULT_WATCHED_SECTION_DAYS = 60;
 export const WATCHED_PAGE_SIZE = 10;
@@ -130,7 +130,7 @@ export function toShowSummary(show: {
 export async function getWatchListSections(): Promise<WatchListSections> {
   const empty: WatchListSections = { watched: [], hasMoreWatched: false, watchNext: [], watchLater: [], notStarted: [] };
 
-  const supabase = await createClient();
+  const supabase = createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();

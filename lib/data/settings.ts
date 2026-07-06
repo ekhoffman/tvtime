@@ -1,6 +1,4 @@
-"use server";
-
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/client";
 import type { ThemePreference } from "@/lib/theme/ThemeProvider";
 
 // Server-side half of theme persistence (PRD §7: "Persist the setting in DB
@@ -14,7 +12,7 @@ import type { ThemePreference } from "@/lib/theme/ThemeProvider";
 // default, which IS authoritative and should still overwrite a stale
 // explicit light/dark preference left on this device from a previous session.
 export async function getThemePreference(): Promise<ThemePreference | null> {
-  const supabase = await createClient();
+  const supabase = createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -25,7 +23,7 @@ export async function getThemePreference(): Promise<ThemePreference | null> {
 }
 
 export async function setThemePreference(theme: ThemePreference): Promise<void> {
-  const supabase = await createClient();
+  const supabase = createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
