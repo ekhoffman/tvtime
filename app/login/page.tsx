@@ -30,7 +30,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex h-full flex-col justify-center px-7" style={{ background: "var(--color-bg)" }}>
+    <div className="flex min-h-dvh flex-col justify-center px-7" style={{ background: "var(--color-bg)" }}>
       <div
         className="mb-5.5 flex h-14 w-14 items-center justify-center rounded-setting"
         style={{ background: "var(--color-accent)" }}
