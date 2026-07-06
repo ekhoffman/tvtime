@@ -18,8 +18,23 @@ export function AppProviders() {
   const [sections, setSections] = useState<WatchListSections | null>(null);
 
   useEffect(() => {
-    getUser().then(setUser);
-    getWatchListSections().then(setSections);
+    // StrictMode double-invokes effects with no cleanup (deliberately, to
+    // surface exactly this class of bug) - without this guard, the entire
+    // getWatchListSections() pipeline (including its own internal paginated
+    // sub-fetches for large accounts) fired twice concurrently on every
+    // mount, which is what caused the duplicate-key warnings: two
+    // independent full runs raced each other's offset-based pagination
+    // requests against the same live tables.
+    let ignore = false;
+    getUser().then((u) => {
+      if (!ignore) setUser(u);
+    });
+    getWatchListSections().then((s) => {
+      if (!ignore) setSections(s);
+    });
+    return () => {
+      ignore = true;
+    };
   }, []);
 
   if (!user || !sections) return null;

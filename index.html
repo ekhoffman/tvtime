@@ -6,12 +6,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TV Time(travel)</title>
     <meta name="description" content="Personal TV show tracker" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500&display=swap"
-      rel="stylesheet"
-    />
+    <!-- Fonts are self-hosted via @fontsource, imported in src/main.tsx -
+         not a Google Fonts <link> here (see that import's comment for why:
+         an external font swap raced WatchListView's mount-time scroll
+         measurement). -->
     <!-- Blocking, pre-first-paint theme script (content mirrors lib/theme/theme-script.ts's
          themeInitScript, kept in sync manually - see that file for the rationale) so the
          correct theme applies before first paint instead of flashing the wrong one. -->
@@ -27,7 +25,7 @@
     </script>
   </head>
   <body class="flex min-h-full flex-col font-sans">
-    <div id="root" class="flex min-h-full flex-1 flex-col"></div>
+    <div id="root" class="min-w-0 flex-1"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
