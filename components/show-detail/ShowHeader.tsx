@@ -35,6 +35,21 @@ function isShowFullyWatched(seasons: Season[], store: ReturnType<typeof useWatch
   });
 }
 
+// show.progressPercent is a server-computed snapshot, static for the whole
+// page's lifetime - recomputed here against the store the same way
+// isShowFullyWatched is, so the header's progress bar actually moves when an
+// episode is marked/unmarked watched instead of only updating on reload.
+function computeShowProgressPercent(seasons: Season[], store: ReturnType<typeof useWatchListStore>): number {
+  let watched = 0;
+  let total = 0;
+  for (const season of seasons) {
+    const resolved = resolveSeason(season, store);
+    watched += resolved.watchedCount;
+    total += resolved.progressTotal;
+  }
+  return total ? Math.round((watched / total) * 100) : 0;
+}
+
 const BackIcon = () => (
   <svg width="9" height="15" viewBox="0 0 9 15">
     <path d="M8 1L1 7.5L8 14" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
@@ -55,13 +70,17 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
   const store = useWatchListStore();
   const isEpisodesTab = pathname.endsWith("/episodes");
 
-  const [tracked, setTracked] = useState(show.watchStatus === "Watching");
+  // Derived from the shared store (not local state) so this reflects tracking
+  // changes made from anywhere - e.g. confirming "Start Watching" from the
+  // Episodes tab's checkmark - not just this component's own toggle button.
+  const tracked = store.isShowTracked(show.id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rewatchOpen, setRewatchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const watchedAll = isShowFullyWatched(seasons, store);
+  const progressPercent = computeShowProgressPercent(seasons, store);
 
   // Show Detail should always open at the top of its own header, regardless
   // of how far the page we navigated from (e.g. the Watch List, which scrolls
@@ -126,7 +145,6 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
   function handleToggleTracked() {
     if (tracked) {
       store.removeShowFromActive(show.id);
-      setTracked(false);
       return;
     }
     const resume = findResumePoint(seasons, store);
@@ -135,7 +153,6 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
     } else {
       store.trackShowOnly(show.id);
     }
-    setTracked(true);
   }
 
   return (
@@ -232,7 +249,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
             {show.seasonsCount} season{show.seasonsCount === 1 ? "" : "s"} &middot; {show.status} &middot; {show.network}
           </p>
           <div className="mt-2.5">
-            <ProgressBar percent={show.progressPercent} thickness={6} />
+            <ProgressBar percent={progressPercent} thickness={6} />
           </div>
 
           <ShowTabs showId={show.id} isEpisodesTab={isEpisodesTab} />
@@ -286,7 +303,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
         </div>
 
         <div className="mt-3">
-          <ProgressBar percent={show.progressPercent} thickness={5} />
+          <ProgressBar percent={progressPercent} thickness={5} />
         </div>
 
         <ShowTabs showId={show.id} isEpisodesTab={isEpisodesTab} compact />
@@ -297,7 +314,6 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
         onClose={() => setMenuOpen(false)}
         onRemove={() => {
           store.removeShowFromActive(show.id);
-          setTracked(false);
           setMenuOpen(false);
           router.push("/");
         }}

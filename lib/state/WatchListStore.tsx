@@ -14,6 +14,7 @@ import {
   unwatchSeason as unwatchSeasonAction,
 } from "@/lib/data/watch-list-actions";
 import {
+  addToNotStartedAndMarkWatchedSection,
   addToNotStartedSection,
   advanceEpisode,
   LIVE_SECTIONS,
@@ -60,6 +61,18 @@ export type WatchListStoreValue = {
   removeShowFromActive: (showId: number) => void;
   /** Restores a show as a fresh Not Started card at the given resume point. */
   addShowToNotStarted: (show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[]) => void;
+  /** Same as addShowToNotStarted, but also immediately marks watchedEpisodeId
+   *  watched, as one atomic state transition - see the "Start Watching"
+   *  branch of useMarkEpisodeWatched, which needs this to avoid a stale-closure
+   *  race (a second store call right after addShowToNotStarted wouldn't see
+   *  the card it just added, since setSections doesn't apply synchronously).
+   *  Returns the id of the episode that becomes current next, if any. */
+  addShowToNotStartedAndMarkWatched: (
+    show: ShowSummary,
+    episode: Episode,
+    upcomingEpisodes: Episode[],
+    watchedEpisodeId: number
+  ) => number | null;
   /** Persists tracking a show with no resume point (everything already
    *  watched) - e.g. re-tracking a fully-watched show. Unlike
    *  addShowToNotStarted, there's nothing unwatched to surface as a live
@@ -170,6 +183,20 @@ export function WatchListStoreProvider({
   const [localOverrides, setLocalOverrides] = useState<Map<number, { watched: boolean; watchCount: number }>>(
     new Map()
   );
+  // Tracks shows that trackShowOnly persisted but that have no live/watched
+  // card to represent them by (a show retracked from scratch with nothing
+  // unwatched left) - isShowTracked needs this too, or a fresh tracked_shows
+  // row with no other footprint in `sections` would be invisible until reload.
+  const [extraTrackedShowIds, setExtraTrackedShowIds] = useState<Set<number>>(new Set());
+  // The inverse problem: removeShowFromActive only clears a show's live
+  // cards, deliberately leaving its `watched` entries in place (soft-delete -
+  // see removeShowFromActiveSections). That means isShowTracked/isShowComplete
+  // can't just check `watched` membership as proof of current tracking, or a
+  // show with any watch history would read as tracked/complete forever after
+  // being removed, until a reload re-fetches sections with it correctly
+  // excluded. This wins over any stale `watched` entry until the next
+  // re-track (trackShow/addShowToNotStarted/trackShowOnly all clear it).
+  const [explicitlyUntrackedShowIds, setExplicitlyUntrackedShowIds] = useState<Set<number>>(new Set());
 
   function findLiveCard(episodeId: number): { section: SectionKey; index: number } | null {
     for (const key of LIVE_SECTIONS) {
@@ -195,14 +222,25 @@ export function WatchListStoreProvider({
   }
 
   function isShowTracked(showId: number): boolean {
+    if (explicitlyUntrackedShowIds.has(showId)) return false;
     const allSections: SectionKey[] = [...LIVE_SECTIONS, "watched"];
-    return allSections.some((key) => sections[key].some((c) => c.show.id === showId));
+    return allSections.some((key) => sections[key].some((c) => c.show.id === showId)) || extraTrackedShowIds.has(showId);
   }
 
   function isShowComplete(showId: number): boolean {
+    if (explicitlyUntrackedShowIds.has(showId)) return false;
     const hasLiveCard = LIVE_SECTIONS.some((key) => sections[key].some((c) => c.show.id === showId));
     if (hasLiveCard) return false;
     return sections.watched.some((c) => c.show.id === showId);
+  }
+
+  function clearExplicitlyUntracked(showId: number) {
+    setExplicitlyUntrackedShowIds((prev) => {
+      if (!prev.has(showId)) return prev;
+      const next = new Set(prev);
+      next.delete(showId);
+      return next;
+    });
   }
 
   function markWatched(section: SectionKey, index: number): number | null {
@@ -250,15 +288,40 @@ export function WatchListStoreProvider({
 
   function removeShowFromActive(showId: number) {
     setSections((prev) => removeShowFromActiveSections(prev, showId));
+    setExtraTrackedShowIds((prev) => {
+      if (!prev.has(showId)) return prev;
+      const next = new Set(prev);
+      next.delete(showId);
+      return next;
+    });
+    setExplicitlyUntrackedShowIds((prev) => new Set(prev).add(showId));
     untrackShow(showId).catch((err) => console.error("Failed to persist untrack", err));
   }
 
   function addShowToNotStarted(show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[]) {
     setSections((prev) => addToNotStartedSection(prev, show, episode, upcomingEpisodes));
+    clearExplicitlyUntracked(show.id);
     trackShow(show.id).catch((err) => console.error("Failed to persist track", err));
   }
 
+  function addShowToNotStartedAndMarkWatched(
+    show: ShowSummary,
+    episode: Episode,
+    upcomingEpisodes: Episode[],
+    watchedEpisodeId: number
+  ): number | null {
+    const nextEpisodeId =
+      watchedEpisodeId === episode.id && upcomingEpisodes.length > 0 ? upcomingEpisodes[0].id : null;
+    setSections((prev) => addToNotStartedAndMarkWatchedSection(prev, show, episode, upcomingEpisodes, watchedEpisodeId));
+    clearExplicitlyUntracked(show.id);
+    trackShow(show.id).catch((err) => console.error("Failed to persist track", err));
+    markEpisodeWatched(watchedEpisodeId, show.id).catch((err) => console.error("Failed to persist watched episode", err));
+    return nextEpisodeId;
+  }
+
   function trackShowOnly(showId: number) {
+    setExtraTrackedShowIds((prev) => new Set(prev).add(showId));
+    clearExplicitlyUntracked(showId);
     trackShow(showId).catch((err) => console.error("Failed to persist track", err));
   }
 
@@ -308,6 +371,7 @@ export function WatchListStoreProvider({
     unwatchSeason,
     removeShowFromActive,
     addShowToNotStarted,
+    addShowToNotStartedAndMarkWatched,
     trackShowOnly,
     findLocalOverride,
     markLocalWatched,

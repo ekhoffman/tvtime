@@ -124,23 +124,26 @@ alter table tracked_shows enable row level security;
 alter table watched_episodes enable row level security;
 alter table user_settings enable row level security;
 
+-- auth.uid() is wrapped in a scalar subquery so Postgres evaluates it once
+-- per query (an initplan) instead of once per row scanned - matters once
+-- watched_episodes/tracked_shows grow into the tens of thousands of rows.
 create policy "Users manage their own tracked shows"
   on tracked_shows for all
   to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 create policy "Users manage their own watched episodes"
   on watched_episodes for all
   to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 create policy "Users manage their own settings"
   on user_settings for all
   to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 -- ── Migration: denormalize show_id onto watched_episodes ───────────────────
 -- Run this once in the SQL Editor against the already-applied schema above
@@ -172,3 +175,10 @@ alter table episodes add column if not exists type text not null default 'regula
 -- no air time until their 7-day cache naturally goes stale (or sooner, if
 -- retracked/revisited while stale).
 alter table shows add column if not exists air_time text;
+
+-- ── Migration: index tracked_shows' show_id foreign key ────────────────────
+-- Run this once in the SQL Editor. Flagged by the Supabase performance
+-- advisor as an unindexed foreign key (matters for cascade-delete lock scope
+-- when a show row is ever deleted, even though normal query patterns filter
+-- tracked_shows by user_id, not show_id).
+create index if not exists tracked_shows_show_id_idx on tracked_shows(show_id);

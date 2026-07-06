@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addToNotStartedAndMarkWatchedSection,
   addToNotStartedSection,
   advanceEpisode,
   markQueuedEpisodeWatched,
@@ -252,6 +253,47 @@ describe("addToNotStartedSection", () => {
     expect(result.notStarted).toHaveLength(2);
     expect(result.notStarted[0].show.id).toBe(2);
     expect(result.notStarted[1]).toBe(existing);
+  });
+});
+
+describe("addToNotStartedAndMarkWatchedSection", () => {
+  it("tracks the show and immediately archives the resume episode when it's the one watched", () => {
+    const pilot = episode(1, 1, 1);
+    const upcoming = [episode(2, 1, 2), episode(3, 1, 3)];
+    const newShow = { id: 2, name: "New Show" };
+
+    const result = addToNotStartedAndMarkWatchedSection(emptySections(), newShow, pilot, upcoming, pilot.id);
+
+    expect(result.notStarted).toEqual([]);
+    expect(result.watched.map((c) => c.episode.id)).toEqual([1]);
+    expect(result.watchNext).toHaveLength(1);
+    expect(result.watchNext[0].episode.id).toBe(2);
+    expect(result.watchNext[0].upcomingEpisodes.map((e) => e.id)).toEqual([3]);
+  });
+
+  it("tracks the show and leaves the resume episode current when a later queued one is watched instead", () => {
+    const pilot = episode(1, 1, 1);
+    const upcoming = [episode(2, 1, 2), episode(3, 1, 3)];
+    const newShow = { id: 2, name: "New Show" };
+
+    const result = addToNotStartedAndMarkWatchedSection(emptySections(), newShow, pilot, upcoming, 3);
+
+    expect(result.notStarted).toEqual([]);
+    expect(result.watched.map((c) => c.episode.id)).toEqual([3]);
+    expect(result.watchNext).toHaveLength(1);
+    expect(result.watchNext[0].episode.id).toBe(1); // still the resume point, untouched
+    expect(result.watchNext[0].upcomingEpisodes.map((e) => e.id)).toEqual([2]);
+  });
+
+  it("tracks the show with a fresh notStarted card if nothing is left unwatched to resume", () => {
+    const pilot = episode(1, 1, 1);
+    const newShow = { id: 2, name: "New Show" };
+
+    const result = addToNotStartedAndMarkWatchedSection(emptySections(), newShow, pilot, [], pilot.id);
+
+    expect(result.notStarted).toEqual([]);
+    expect(result.watchNext).toEqual([]);
+    expect(result.watched.map((c) => c.episode.id)).toEqual([1]);
   });
 });
 

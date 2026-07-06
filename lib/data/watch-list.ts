@@ -60,12 +60,14 @@ function computeSkippedEpisodeIds(airedEpisodes: Episode[], watchedByEpisodeId: 
   return skipped;
 }
 
-// Supabase/PostgREST caps a single response at 1000 rows by default. A user
-// with hundreds of tracked shows easily has tens of thousands of episode/
-// watched_episode rows, so a plain .select() here silently drops everything
-// past the first page - real bug found via a show (Taskmaster, 193 episodes
-// across 22 seasons) that vanished from every Watch List section because its
-// episodes happened to sort past that cutoff. Pages the query out instead.
+// Supabase/PostgREST caps a single response at some max-rows setting (1000
+// by default, configurable per-project) regardless of how large a range is
+// requested. A user with hundreds of tracked shows easily has tens of
+// thousands of episode/watched_episode rows, so a plain .select() here
+// silently drops everything past the first page - real bug found via a show
+// (Taskmaster, 193 episodes across 22 seasons) that vanished from every
+// Watch List section because its episodes happened to sort past that cutoff.
+// Pages the query out instead.
 async function fetchAllRows<T>(
   // `withCount` is only true for the first call - an exact COUNT(*) is
   // real work for Postgres, and requesting it on every one of what can be
@@ -78,11 +80,19 @@ async function fetchAllRows<T>(
   if (first.error) throw new Error(first.error.message);
   const rows = [...(first.data ?? [])];
   const total = first.count ?? rows.length;
-  if (total <= rows.length) return rows;
+  if (total <= rows.length || rows.length === 0) return rows;
 
+  // The server's actual per-request row cap can be lower than FETCH_PAGE_SIZE
+  // (e.g. Supabase's project-level "Max Rows" setting isn't raised to match
+  // it) - pace subsequent ranges by however many rows the first request
+  // actually returned, not by what was asked for. Silently trusting the
+  // requested size here previously meant a mismatch would skip whole swaths
+  // of rows: request 0-9999, get back only 1000, then wrongly start the next
+  // range at 10000 - permanently losing rows 1000-9999 with no error.
+  const actualPageSize = rows.length;
   const ranges: [number, number][] = [];
-  for (let start = FETCH_PAGE_SIZE; start < total; start += FETCH_PAGE_SIZE) {
-    ranges.push([start, Math.min(start + FETCH_PAGE_SIZE, total) - 1]);
+  for (let start = actualPageSize; start < total; start += actualPageSize) {
+    ranges.push([start, Math.min(start + actualPageSize, total) - 1]);
   }
   const rest = await Promise.all(ranges.map(([from, to]) => buildQuery(from, to, false)));
   for (const page of rest) {

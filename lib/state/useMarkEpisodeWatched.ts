@@ -79,12 +79,28 @@ export function useMarkEpisodeWatched({
     // modal should key off, not just the live/queued lookups above.
     startWatchingConfirm.guard(store.isShowTracked(showId), commitWatched, async () => {
       const resume = await getResumePoint();
-      if (resume) {
-        store.addShowToNotStarted(resume.show, resume.episode, resume.upcoming);
-      } else {
-        store.trackShowOnly(showId);
-      }
-      commitWatched();
+      // Can't just call addShowToNotStarted followed by commitWatched here:
+      // commitWatched's findLiveCard/findQueuedEpisode would read this
+      // component's stale `sections` closure (setSections hasn't applied
+      // yet), always miss the card just added, and wrongly fall through to
+      // the local-override branch - leaving the new card stuck in Not
+      // Started and nothing appended to Watched history. Track + mark as one
+      // atomic sections transform instead.
+      unairedConfirm.guard(hasAired(airdate), () => {
+        if (resume) {
+          const nextEpisodeId = store.addShowToNotStartedAndMarkWatched(
+            resume.show,
+            resume.episode,
+            resume.upcoming,
+            episodeId
+          );
+          callbacks?.onAfterLiveMark?.(nextEpisodeId);
+        } else {
+          callbacks?.onLocalMark?.();
+          store.trackShowOnly(showId);
+          store.markLocalWatched(episodeId, showId);
+        }
+      });
     });
   }
 

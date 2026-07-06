@@ -248,3 +248,31 @@ export function addToNotStartedSection(
   const card: WatchListCard = { show, episode, watched: false, watchCount: 1, upcomingEpisodes, badge: null };
   return { ...sections, notStarted: [card, ...sections.notStarted] };
 }
+
+// Combines addToNotStartedSection with immediately marking one of that card's
+// episodes watched, as a single sections transform. Needed because "Start
+// Watching" confirms a still-unwatched episode in the same gesture that first
+// tracks the show - a second setSections call right after this one can't see
+// the card this just added (React schedules state updates rather than
+// applying them synchronously), so the mark-watched step has to be composed
+// into the same transform instead of looked up afterward. watchedEpisodeId
+// is guaranteed by findResumePoint's contract to be either the resume episode
+// itself or one of upcomingEpisodes (nothing unwatched ever sorts before it).
+export function addToNotStartedAndMarkWatchedSection(
+  sections: WatchListSections,
+  show: ShowSummary,
+  resumeEpisode: Episode,
+  upcomingEpisodes: Episode[],
+  watchedEpisodeId: number
+): WatchListSections {
+  const withCard = addToNotStartedSection(sections, show, resumeEpisode, upcomingEpisodes);
+  const cardIndex = 0; // just prepended, above
+
+  if (watchedEpisodeId === resumeEpisode.id) {
+    return advanceEpisode(withCard, "notStarted", cardIndex);
+  }
+
+  const queueIndex = upcomingEpisodes.findIndex((e) => e.id === watchedEpisodeId);
+  if (queueIndex === -1) return withCard;
+  return markQueuedEpisodeWatched(withCard, { section: "notStarted", cardIndex, queueIndex });
+}
