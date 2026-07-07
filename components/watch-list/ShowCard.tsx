@@ -21,7 +21,11 @@ export function ShowCard({
 
   return (
     <div
-      className="animate-card-in relative mb-2 flex items-center gap-3 rounded-card p-2.5"
+      // transition-opacity: eases the watched/unwatched dimming in instead
+      // of snapping instantly - safe alongside animate-card-in's entrance
+      // animation since that only ever animates transform (see its own
+      // comment for why opacity is deliberately kept out of it).
+      className="animate-card-in relative mb-2 flex items-center gap-3 rounded-card p-2.5 transition-opacity duration-300"
       style={{ background: "var(--color-card)", opacity: watched ? "var(--watched-opacity)" : 1 }}
     >
       {/* "Stretched link" tap target for the whole card, sitting behind (z-0)

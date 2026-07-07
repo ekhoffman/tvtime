@@ -110,3 +110,22 @@ body {
 .animate-card-in {
   animation: card-in 200ms ease-out;
 }
+
+/* Replayed (via a React `key` change) each time Checkmark's `filled` prop
+   actually flips, in either direction - a plain instant color swap read as
+   "did that tap even register?" per user feedback. */
+@keyframes checkmark-pop {
+  0% {
+    transform: scale(0.7);
+  }
+  60% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-checkmark-pop {
+  animation: checkmark-pop 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
