@@ -128,7 +128,7 @@ export function WatchListView() {
       setDebugLines([...debugLog]);
     }
 
-    function scrollToTarget(behavior: ScrollBehavior, label: string) {
+    function scrollToTarget(behavior: ScrollBehavior, label: string, adjust = 0) {
       if (cancelled) return;
       // Land on Watch Next by default; if there's nothing there, the next-best
       // "what should I do now" section, in the same top-to-bottom order they render.
@@ -156,7 +156,7 @@ export function WatchListView() {
         // positioned ancestors in between, so this is immune to that class of bug.
         const rectTop = target.getBoundingClientRect().top;
         const targetTop = rectTop + window.scrollY;
-        const scrollTarget = targetTop - headerHeight - GAP_PX;
+        const scrollTarget = targetTop - headerHeight - GAP_PX + adjust;
         logDebug(label, {
           headerH: headerHeight,
           rectTop: Math.round(rectTop),
@@ -180,7 +180,22 @@ export function WatchListView() {
     function initialScroll() {
       if (cancelled) return;
       const wasInitialMount = isInitialMount.current;
-      scrollToTarget(wasInitialMount ? "auto" : "smooth", wasInitialMount ? "initial" : "returnHome");
+      if (wasInitialMount) {
+        // iOS Chrome's address-bar chrome only visually collapses in response
+        // to an actual scroll *delta* - even a programmatic one - not a
+        // single teleport straight to the final position. Debug-overlay data
+        // from a real device confirmed window.scrollY lands exactly on
+        // target immediately, yet the chrome still rendered expanded,
+        // cropping the sticky header, until the user's own next touch scroll
+        // (which is a real delta) snapped it closed. Landing a few px short
+        // first, then correcting up to the real target one frame later,
+        // gives WebKit an actual movement to react to instead of one static
+        // jump.
+        scrollToTarget("auto", "initial", -6);
+        requestAnimationFrame(() => scrollToTarget("auto", "initial-settle"));
+      } else {
+        scrollToTarget("smooth", "returnHome");
+      }
       isInitialMount.current = false;
       setReady(true);
 
