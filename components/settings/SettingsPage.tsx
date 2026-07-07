@@ -8,6 +8,7 @@ import { SettingsGroup } from "@/components/settings/SettingsGroup";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import { useTheme } from "@/lib/theme/ThemeProvider";
 import { createClient } from "@/lib/supabase/client";
+import { version } from "@/package.json";
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -77,6 +78,10 @@ export function SettingsPage() {
         <SettingsGroup label="Coming Soon" disabled>
           <SettingsRow label="Streaming Services" isLast />
         </SettingsGroup>
+
+        <p className="mt-4 text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>
+          Version {version}
+        </p>
       </div>
 
       <ChangePasswordModal open={changePasswordOpen} onClose={() => setChangePasswordOpen(false)} />
