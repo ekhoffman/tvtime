@@ -216,13 +216,9 @@ async function ensureShowCachedUncached(showId: number): Promise<void> {
   }
 }
 
-export async function getShowDetail(showId: number): Promise<Show | null> {
+export async function getShowDetail(showId: number, userId: string): Promise<Show | null> {
   const supabase = createClient();
   await ensureShowCached(showId);
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   // Date-only, matching getWatchListSections' own `airdate <= today` convention.
   const today = new Date().toISOString().slice(0, 10);
@@ -237,33 +233,27 @@ export async function getShowDetail(showId: number): Promise<Show | null> {
     await Promise.all([
       supabase.from("shows").select("*").eq("id", showId).maybeSingle(),
       supabase.from("seasons").select("id", { count: "exact", head: true }).eq("show_id", showId),
-      user
-        ? supabase.from("tracked_shows").select("id").eq("user_id", user.id).eq("show_id", showId).is("removed_at", null).maybeSingle()
-        : Promise.resolve({ data: null }),
+      supabase.from("tracked_shows").select("id").eq("user_id", userId).eq("show_id", showId).is("removed_at", null).maybeSingle(),
       // The progress bar's denominator: only episodes that have actually
       // aired count toward it, so tracking a show early doesn't show a
       // permanently-stuck-at-1% bar against dozens of unaired episodes.
       supabase.from("episodes").select("id", { count: "exact", head: true }).eq("show_id", showId).eq("type", "regular").lte("airdate", today),
-      user
-        ? supabase
-            .from("watched_episodes")
-            .select("id, episodes!inner(type)", { count: "exact", head: true })
-            .eq("user_id", user.id)
-            .eq("show_id", showId)
-            .eq("episodes.type", "regular")
-        : Promise.resolve({ count: 0 }),
+      supabase
+        .from("watched_episodes")
+        .select("id, episodes!inner(type)", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("show_id", showId)
+        .eq("episodes.type", "regular"),
       // Confirmed-watched-anyway despite not having aired (see the Unaired
       // Episode confirm modal) still needs to count toward the denominator -
       // otherwise marking one watched could push progress past 100%.
-      user
-        ? supabase
-            .from("watched_episodes")
-            .select("id, episodes!inner(type, airdate)", { count: "exact", head: true })
-            .eq("user_id", user.id)
-            .eq("show_id", showId)
-            .eq("episodes.type", "regular")
-            .or(`airdate.is.null,airdate.gt.${today}`, { foreignTable: "episodes" })
-        : Promise.resolve({ count: 0 }),
+      supabase
+        .from("watched_episodes")
+        .select("id, episodes!inner(type, airdate)", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("show_id", showId)
+        .eq("episodes.type", "regular")
+        .or(`airdate.is.null,airdate.gt.${today}`, { foreignTable: "episodes" }),
     ]);
 
   if (!show) return null;
@@ -303,13 +293,9 @@ export async function getCastMembers(showId: number): Promise<CastMember[]> {
   }));
 }
 
-export async function getSeasons(showId: number): Promise<Season[]> {
+export async function getSeasons(showId: number, userId: string): Promise<Season[]> {
   const supabase = createClient();
   await ensureShowCached(showId);
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   // watched_episodes now carries show_id directly, so this no longer depends
   // on episodeRows below - runs concurrently with the season/episode fetch
@@ -317,9 +303,7 @@ export async function getSeasons(showId: number): Promise<Season[]> {
   const [{ data: seasonRows }, { data: episodeRows }, { data: watched }] = await Promise.all([
     supabase.from("seasons").select("*").eq("show_id", showId).order("number"),
     supabase.from("episodes").select("*").eq("show_id", showId).order("season_number").order("episode_number"),
-    user
-      ? supabase.from("watched_episodes").select("episode_id, watched_at, watch_count").eq("user_id", user.id).eq("show_id", showId)
-      : Promise.resolve({ data: [] }),
+    supabase.from("watched_episodes").select("episode_id, watched_at, watch_count").eq("user_id", userId).eq("show_id", showId),
   ]);
 
   const watchedById = new Map<number, { watched_at: string; watch_count: number }>();

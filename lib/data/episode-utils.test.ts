@@ -46,6 +46,7 @@ describe("getAdjacentEpisodeIds", () => {
       watchCount: 0,
       showName: "Show",
       episodeIds,
+      showTracked: false,
     };
   }
 

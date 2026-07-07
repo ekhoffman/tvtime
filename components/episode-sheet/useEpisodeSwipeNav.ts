@@ -51,5 +51,11 @@ export function useEpisodeSwipeNav(prevId: number | null, nextId: number | null)
     if (dx > 0 && prevId) navigateTo(prevId);
   }
 
-  return { handlePointerDown, handlePointerUp };
+  // Exposed so EpisodeSheetContent's own prev/next buttons and "advance to
+  // the next queued episode after marking watched" logic can reuse the exact
+  // same backgroundLocation-preserving navigation, rather than each
+  // maintaining its own identical copy (a real duplication this used to be -
+  // easy for the two to silently diverge on a future change to what state
+  // needs preserving).
+  return { handlePointerDown, handlePointerUp, navigateTo };
 }

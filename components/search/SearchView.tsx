@@ -1,26 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { SearchResultRow } from "./SearchResultRow";
 import { SearchResultSkeleton } from "./SearchResultSkeleton";
 import { SectionLabel } from "@/components/ui/SectionLabel";
 import { searchShows } from "@/lib/data/search";
-import { getPopularShows } from "@/lib/data/popular-shows";
+import { getPopularShowCandidates } from "@/lib/data/popular-shows";
 import { getSeasons } from "@/lib/data/shows";
 import { findResumePoint, useWatchListStore } from "@/lib/state/WatchListStore";
+import { useUser } from "@/lib/state/UserProvider";
 import type { SearchResult } from "@/lib/data/types";
 
 // Enough to fill a typical phone viewport without over-rendering - same
 // reasoning as WatchListView's own skeleton count, not tied to how many
 // Popular Shows results actually come back.
 const POPULAR_SKELETON_COUNT = 6;
+// How many Popular Shows candidates to actually display, after excluding
+// whatever the user already tracks - see getPopularShowCandidates' comment
+// for why the fetched candidate list is longer than this.
+const POPULAR_DISPLAY_COUNT = 10;
 
 export function SearchView() {
+  const { id: userId } = useUser();
   const store = useWatchListStore();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
-  const [popularShows, setPopularShows] = useState<SearchResult[]>([]);
-  const [popularShowsLoaded, setPopularShowsLoaded] = useState(false);
+  const [popularCandidates, setPopularCandidates] = useState<SearchResult[] | null>(null);
   // The query `results` actually corresponds to - lets the render below tell
   // "haven't searched this query yet (still typing/debouncing/in flight)"
   // apart from "confirmed zero results", instead of the leftover `results`
@@ -47,7 +52,7 @@ export function SearchView() {
     // than filtering an in-memory mock, so firing on every keystroke risks
     // spamming requests for a single search.
     const timeout = setTimeout(() => {
-      searchShows(query).then((r) => {
+      searchShows(query, userId).then((r) => {
         if (active) {
           setResults(r);
           setResultsQuery(trimmed);
@@ -58,27 +63,32 @@ export function SearchView() {
       active = false;
       clearTimeout(timeout);
     };
-  }, [query]);
+  }, [query, userId]);
 
   const trimmedQuery = query.trim();
   const searching = trimmedQuery !== "" && trimmedQuery !== resultsQuery;
 
   useEffect(() => {
     let active = true;
-    getPopularShows().then((r) => {
-      if (active) {
-        setPopularShows(r);
-        setPopularShowsLoaded(true);
-      }
+    getPopularShowCandidates(userId).then((r) => {
+      if (active) setPopularCandidates(r);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [userId]);
 
-  function setTrackedFlag(id: number, tracked: boolean) {
+  // Excluding already-tracked shows here (against live store state) rather
+  // than baking it into the cached fetch means tracking one of these shows
+  // makes it disappear from the shelf immediately, in this same session -
+  // no need to re-fetch or invalidate the candidate cache for that to work.
+  const visiblePopularShows = useMemo(
+    () => (popularCandidates ?? []).filter((c) => !store.isShowTracked(c.id)).slice(0, POPULAR_DISPLAY_COUNT),
+    [popularCandidates, store],
+  );
+
+  function setResultTrackedFlag(id: number, tracked: boolean) {
     setResults((prev) => prev.map((r) => (r.id === id ? { ...r, tracked } : r)));
-    setPopularShows((prev) => prev.map((r) => (r.id === id ? { ...r, tracked } : r)));
   }
 
   // Toggling tracked from Search mirrors Show Detail's Watching toggle:
@@ -88,13 +98,13 @@ export function SearchView() {
   // way the overflow menu's Remove action does.
   async function handleToggleTracked(result: SearchResult) {
     if (result.tracked) {
-      setTrackedFlag(result.id, false);
+      setResultTrackedFlag(result.id, false);
       store.removeShowFromActive(result.id);
       return;
     }
 
-    setTrackedFlag(result.id, true);
-    const seasons = await getSeasons(result.id);
+    setResultTrackedFlag(result.id, true);
+    const seasons = await getSeasons(result.id, userId);
     const resume = findResumePoint(seasons, store);
     if (resume) {
       store.addShowToNotStarted(result, resume.episode, resume.upcoming);
@@ -129,8 +139,8 @@ export function SearchView() {
         {trimmedQuery === "" ? (
           <>
             <SectionLabel>Popular Shows</SectionLabel>
-            {popularShowsLoaded
-              ? popularShows.map((result) => (
+            {popularCandidates !== null
+              ? visiblePopularShows.map((result) => (
                   <SearchResultRow key={result.id} result={result} onToggleTracked={() => handleToggleTracked(result)} />
                 ))
               : Array.from({ length: POPULAR_SKELETON_COUNT }, (_, i) => <SearchResultSkeleton key={i} />)}

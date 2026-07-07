@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { Poster } from "@/components/ui/Poster";
@@ -16,6 +16,7 @@ import { findResumePoint, resolveEpisodeWatchCount, resolveEpisodeWatched, useWa
 import { useMarkEpisodeWatched } from "@/lib/state/useMarkEpisodeWatched";
 import { useStartWatchingConfirm } from "@/lib/state/useStartWatchingConfirm";
 import { useUnairedConfirm } from "@/lib/state/useUnairedConfirm";
+import { useUser } from "@/lib/state/UserProvider";
 import type { EpisodeDetail } from "@/lib/data/types";
 
 function formatAirdate(iso: string) {
@@ -38,12 +39,24 @@ export function EpisodeSheetContent({
    *  via its own close affordance instead. */
   backHref?: string;
 }) {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const { id: userId } = useUser();
   const store = useWatchListStore();
   const unairedConfirm = useUnairedConfirm();
   const startWatchingConfirm = useStartWatchingConfirm();
   const [rewatchOpen, setRewatchOpen] = useState(false);
+
+  // isShowTracked's local heuristic (used just below, and by
+  // useMarkEpisodeWatched's "Start Watching?" decision) can miss a tracked
+  // show that's fully caught up and not recently watched (see ShowHeader's
+  // identical reconciliation) - the Episode Sheet can be reached without
+  // ever visiting Show Detail first (e.g. a direct link via
+  // EpisodeFullPageRoute), so it needs its own reconciliation against
+  // getEpisodeDetail's fresh showTracked field rather than relying on
+  // ShowHeader having already run it.
+  useEffect(() => {
+    store.reconcileTrackedFromServer(episode.showId, episode.showTracked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [episode.showId, episode.showTracked]);
 
   const watchedIndex = store.findWatchedIndex(episode.id);
   // Not every episode corresponds to a card in the Watch List right now (e.g.
@@ -56,7 +69,7 @@ export function EpisodeSheetContent({
 
   const { prevId, nextId } = getAdjacentEpisodeIds(episode);
   const activeIndex = episode.episodeIds.indexOf(episode.id);
-  const { handlePointerDown, handlePointerUp } = useEpisodeSwipeNav(prevId, nextId);
+  const { handlePointerDown, handlePointerUp, navigateTo: navigateToEpisode } = useEpisodeSwipeNav(prevId, nextId);
   const markEpisodeWatched = useMarkEpisodeWatched({
     store,
     unairedConfirm,
@@ -65,21 +78,12 @@ export function EpisodeSheetContent({
     // Not preloaded here (unlike the Episodes tab, which already has
     // `seasons`) - only fetched if the user actually picks Start Watching.
     getResumePoint: async () => {
-      const [show, seasons] = await Promise.all([getShowDetail(episode.showId), getSeasons(episode.showId)]);
+      const [show, seasons] = await Promise.all([getShowDetail(episode.showId, userId), getSeasons(episode.showId, userId)]);
       if (!show) return null;
       const resume = findResumePoint(seasons, store);
       return resume ? { show, episode: resume.episode, upcoming: resume.upcoming } : null;
     },
   });
-
-  // Explicitly re-passing the current location.state (which carries
-  // backgroundLocation when the sheet was opened as a modal) - same
-  // reasoning as useEpisodeSwipeNav's identical helper: without this,
-  // navigating to another episode would drop backgroundLocation and
-  // silently flip the sheet into the full-page presentation.
-  function navigateToEpisode(episodeId: number) {
-    navigate(`/episode/${episodeId}`, { replace: true, state: location.state });
-  }
 
   function handleCheckmarkTap() {
     if (watched) {

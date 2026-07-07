@@ -1,26 +1,10 @@
-import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { Badge } from "@/components/ui/Badge";
 import { CastRow } from "@/components/show-detail/CastRow";
-import { getCastMembers } from "@/lib/data/shows";
 import type { ShowOutletContext } from "@/components/show-detail/ShowLayout";
-import type { CastMember } from "@/lib/data/types";
 
 export function ShowAboutPage() {
-  const { show } = useOutletContext<ShowOutletContext>();
-  const [cast, setCast] = useState<CastMember[] | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCast(null);
-    getCastMembers(show.id).then((c) => {
-      if (!cancelled) setCast(c);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [show.id]);
+  const { show, cast } = useOutletContext<ShowOutletContext>();
 
   return (
     <div className="px-5 pb-10">
@@ -36,7 +20,7 @@ export function ShowAboutPage() {
         <Badge variant="chip">{show.runtimeMinutes} min</Badge>
       </div>
 
-      {cast && <CastRow cast={cast} />}
+      {cast.length > 0 && <CastRow cast={cast} />}
     </div>
   );
 }

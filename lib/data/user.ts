@@ -6,5 +6,5 @@ export async function getUser(): Promise<UserProfile> {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  return { email: user?.email ?? "", pendingEmail: user?.new_email || undefined };
+  return { id: user?.id ?? "", email: user?.email ?? "", pendingEmail: user?.new_email || undefined };
 }

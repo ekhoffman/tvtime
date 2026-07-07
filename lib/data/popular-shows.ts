@@ -6,8 +6,9 @@ import { getShowDetail } from "@/lib/data/shows";
 // rank by, and the real Discover/ranking feature is phase 2 (PRD §9) - this
 // curated list stands in until then, same idea as the old mock but backed by
 // real cached shows. Deliberately longer than DISPLAY_COUNT: whichever of
-// the first 10 the user already tracks gets filtered out below, and these
-// extras backfill the shelf back up instead of just shrinking it.
+// the first 10 the user already tracks gets filtered out (by the caller,
+// against live store state - see SearchView.tsx), and these extras backfill
+// the shelf back up instead of just shrinking it.
 const POPULAR_SHOW_IDS = [
   84539, // Dutton Ranch (2026)
   60302, // Star Trek: Starfleet Academy (2026)
@@ -26,20 +27,25 @@ const POPULAR_SHOW_IDS = [
   68408, // Dept. Q (2025)
 ];
 
-const DISPLAY_COUNT = 10;
+// Module-level cache of the raw candidate fetch (all 15 shows, unfiltered by
+// tracked status) - this list is near-static (a hardcoded id list), so
+// there's no reason to re-pay ~9 requests per show (ensureShowCached +
+// getShowDetail's own query batch) on every single Search tab visit, only
+// for SearchView to then discard most of the result. Deliberately does NOT
+// cache the tracked-status filtering itself (see getPopularShowCandidates'
+// caller in SearchView.tsx) - tracking one of these shows should make it
+// disappear from the shelf immediately, which needs a live check against the
+// store, not a snapshot baked in at fetch time.
+let cachedCandidates: Promise<SearchResult[]> | null = null;
 
-export async function getPopularShows(): Promise<SearchResult[]> {
+async function fetchCandidates(userId: string): Promise<SearchResult[]> {
   // A bad/removed id shouldn't take the whole shelf down with it - skip it
   // like any other filtered-out candidate instead.
-  const shows = await Promise.all(POPULAR_SHOW_IDS.map((id) => getShowDetail(id).catch(() => null)));
+  const shows = await Promise.all(POPULAR_SHOW_IDS.map((id) => getShowDetail(id, userId).catch(() => null)));
 
   return shows
     .filter((show) => show !== null)
-    // Already-tracked shows have nothing to suggest here - Popular Shows is
-    // meant to surface things to add, not restate what's already tracked.
-    .filter((show) => show.watchStatus !== "Watching")
     .sort((a, b) => (b.premiered ?? "").localeCompare(a.premiered ?? ""))
-    .slice(0, DISPLAY_COUNT)
     .map((show) => ({
       id: show.id,
       name: show.name,
@@ -49,4 +55,17 @@ export async function getPopularShows(): Promise<SearchResult[]> {
       tracked: false,
       complete: false,
     }));
+}
+
+// Returns every candidate (unfiltered) - callers are responsible for
+// excluding already-tracked shows against live store state and slicing to
+// however many they want to display (see SearchView.tsx).
+export function getPopularShowCandidates(userId: string): Promise<SearchResult[]> {
+  if (!cachedCandidates) {
+    cachedCandidates = fetchCandidates(userId).catch((err) => {
+      cachedCandidates = null; // allow a retry on the next call instead of caching a failure forever
+      throw err;
+    });
+  }
+  return cachedCandidates;
 }

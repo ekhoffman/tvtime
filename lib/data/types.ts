@@ -2,6 +2,7 @@
 // in lib/data/*.
 
 export type UserProfile = {
+  id: string;
   email: string;
   /** set while a Supabase email change is awaiting confirmation via the link sent to this address */
   pendingEmail?: string;
@@ -122,5 +123,11 @@ export type EpisodeDetail = EpisodeWithWatchState & {
    *  show (spanning all seasons, not just this one) for a regular episode,
    *  or every special for the show for a special - see getEpisodeDetail. */
   episodeIds: number[];
+  /** Fresh, authoritative tracked_shows lookup for this episode's show - lets
+   *  EpisodeSheetContent reconcile the client store's isShowTracked the same
+   *  way ShowHeader does (see WatchListStore's reconcileTrackedFromServer),
+   *  since the Episode Sheet can be reached without ever visiting Show
+   *  Detail first (e.g. a direct link to EpisodeFullPageRoute). */
+  showTracked: boolean;
 };
 

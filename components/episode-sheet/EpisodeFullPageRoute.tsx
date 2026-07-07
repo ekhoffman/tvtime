@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { EpisodeFullPage } from "@/components/episode-sheet/EpisodeFullPage";
 import { NotFoundView } from "@/components/show-detail/NotFoundView";
-import { getEpisodeDetail } from "@/lib/data/episodes";
-import type { EpisodeDetail } from "@/lib/data/types";
+import { useEpisodeDetail } from "./useEpisodeDetail";
 
 // Reached via direct/deep-link navigation to /episode/:id (typed URL, page
 // refresh, new tab) - anything without backgroundLocation in its
@@ -26,27 +25,8 @@ function EpisodeLoading() {
 export function EpisodeFullPageRoute() {
   const { episodeId } = useParams();
   const id = Number(episodeId);
-  const [episode, setEpisode] = useState<EpisodeDetail | null>(null);
   const [notFound, setNotFound] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    // Deliberately not resetting `episode` to null here - see the identical
-    // note in EpisodeModalRoute. Keeping the outgoing episode on screen
-    // until the new one resolves avoids flashing the loading skeleton on
-    // every prev/next navigation.
-    getEpisodeDetail(id).then((e) => {
-      if (cancelled) return;
-      if (!e) {
-        setNotFound(true);
-        return;
-      }
-      setEpisode(e);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
+  const episode = useEpisodeDetail(id, () => setNotFound(true));
 
   if (notFound) return <NotFoundView label="Episode" />;
   if (!episode) return <EpisodeLoading />;

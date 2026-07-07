@@ -122,12 +122,17 @@ describe("unwatchEpisode", () => {
     const e1 = episode(1, 1, 1, daysAgo(8));
     const e2 = episode(2, 1, 2, daysAgo(1));
     const watchedEntry = { ...card(e1), watched: true };
+    // A second watched entry for the show survives the unwatch below, so
+    // this isn't the "zero watch history left -> Not Started" case (see the
+    // dedicated test for that) - it's testing the rewind mechanics of an
+    // otherwise still-active show.
+    const otherWatched = { ...card(episode(4, 1, 4, daysAgo(1))), watched: true, watchedAt: daysAgo(1) };
     const liveCard = card(e2);
-    const sections = { ...emptySections(), watched: [watchedEntry], watchNext: [liveCard] };
+    const sections = { ...emptySections(), watched: [watchedEntry, otherWatched], watchNext: [liveCard] };
 
     const result = unwatchEpisode(sections, 0);
 
-    expect(result.watched).toEqual([]);
+    expect(result.watched).toEqual([otherWatched]);
     expect(result.watchNext[0].episode.id).toBe(1);
     expect(result.watchNext[0].upcomingEpisodes.map((e) => e.id)).toEqual([2]);
   });
@@ -136,8 +141,11 @@ describe("unwatchEpisode", () => {
     const frontier = episode(1, 1, 1, daysAgo(15));
     const outOfOrder = episode(3, 1, 3, daysAgo(1));
     const watchedEntry = { ...card(outOfOrder), watched: true };
+    // Same reasoning as the rewind test above - a second watched entry keeps
+    // this out of the zero-watch-history path.
+    const otherWatched = { ...card(episode(4, 1, 4, daysAgo(1))), watched: true, watchedAt: daysAgo(1) };
     const liveCard = card(frontier);
-    const sections = { ...emptySections(), watched: [watchedEntry], watchNext: [liveCard] };
+    const sections = { ...emptySections(), watched: [watchedEntry, otherWatched], watchNext: [liveCard] };
 
     const result = unwatchEpisode(sections, 0);
 
@@ -176,17 +184,22 @@ describe("unwatchEpisode", () => {
   });
 
   it("demotes a Watch Next card to Watch Later when unwatching leaves it with no recent activity", () => {
-    // The only watched entry for this show is the one being unwatched, and
-    // the restored episode's own airdate is old - nothing left to keep it
-    // "active", so it should drop out of Watch Next.
+    // A second, older watched entry for the same show survives the removal
+    // (so this isn't the "zero watch history -> Not Started" case), but it's
+    // just as stale as the one being unwatched - nothing left to keep the
+    // show "active", so it should drop to Watch Later rather than staying in
+    // Watch Next or landing in Not Started.
+    const oldDate = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000).toISOString();
     const stale = episode(1, 1, 1, daysAgo(200));
-    const watchedEntry = { ...card(stale), watched: true, watchedAt: new Date(Date.now() - 200 * 24 * 60 * 60 * 1000).toISOString() };
+    const watchedEntry = { ...card(stale), watched: true, watchedAt: oldDate };
+    const otherOldWatched = { ...card(episode(99, 1, 99, daysAgo(200))), watched: true, watchedAt: oldDate };
     const liveCard = card(episode(2, 1, 2, daysAgo(200)));
-    const sections = { ...emptySections(), watched: [watchedEntry], watchNext: [liveCard] };
+    const sections = { ...emptySections(), watched: [watchedEntry, otherOldWatched], watchNext: [liveCard] };
 
     const result = unwatchEpisode(sections, 0);
 
     expect(result.watchNext).toEqual([]);
+    expect(result.notStarted).toEqual([]);
     expect(result.watchLater).toHaveLength(1);
     expect(result.watchLater[0].episode.id).toBe(1);
   });
@@ -209,7 +222,10 @@ describe("unwatchEpisode", () => {
     expect(result.watchLater).toEqual([]);
   });
 
-  it("restores a fresh watchNext card when no live card exists for the show", () => {
+  it("restores a fresh notStarted card (not watchNext) when unwatching leaves zero watch history for the show", () => {
+    // No live card anywhere, and this was the show's only watched episode -
+    // per getWatchListSections' own rule, a show with zero watch history is
+    // Not Started, not Watch Next/Watch Later.
     const e1 = episode(1, 1, 1);
     const watchedEntry = { ...card(e1), watched: true };
     const sections = { ...emptySections(), watched: [watchedEntry] };
@@ -217,9 +233,32 @@ describe("unwatchEpisode", () => {
     const result = unwatchEpisode(sections, 0);
 
     expect(result.watched).toEqual([]);
-    expect(result.watchNext).toHaveLength(1);
-    expect(result.watchNext[0].episode.id).toBe(1);
-    expect(result.watchNext[0].watched).toBe(false);
+    expect(result.watchNext).toEqual([]);
+    expect(result.watchLater).toEqual([]);
+    expect(result.notStarted).toHaveLength(1);
+    expect(result.notStarted[0].episode.id).toBe(1);
+    expect(result.notStarted[0].watched).toBe(false);
+    expect(result.notStarted[0].badge).toBeNull();
+  });
+
+  it("reclassifies a live Watch Next card to Not Started when its last watched episode is unwatched", () => {
+    // The exact bug this covers: mark an episode watched via "Start
+    // Watching" (creating a live card), then unmark every watched episode
+    // for the show - the card should land in Not Started, not get stuck in
+    // Watch Next/Watch Later until the next reload fixes it.
+    const e1 = episode(1, 1, 1);
+    const watchedEntry = { ...card(e1), watched: true };
+    const liveCard = card(episode(2, 1, 2));
+    const sections = { ...emptySections(), watched: [watchedEntry], watchNext: [liveCard] };
+
+    const result = unwatchEpisode(sections, 0);
+
+    expect(result.watched).toEqual([]);
+    expect(result.watchNext).toEqual([]);
+    expect(result.watchLater).toEqual([]);
+    expect(result.notStarted).toHaveLength(1);
+    expect(result.notStarted[0].episode.id).toBe(1);
+    expect(result.notStarted[0].upcomingEpisodes.map((e) => e.id)).toEqual([2]);
   });
 });
 
@@ -292,18 +331,23 @@ describe("unwatchSeasonInSections", () => {
     const e1 = episode(1, 1, 1);
     const e2 = episode(2, 1, 2);
     const e3 = episode(3, 1, 3);
-    const watchedEntries = [{ ...card(e1), watched: true }, { ...card(e2), watched: true }];
+    // A season 2 watch survives the unwatch below (only {1, 2} - season 1's
+    // episodes - are targeted), so this isn't the "zero watch history left
+    // -> Not Started" case (see the dedicated test for that below) - it's
+    // testing the queue-merge behavior of an otherwise still-active show.
+    const otherSeasonWatched = { ...card(episode(4, 2, 1)), watched: true };
+    const watchedEntries = [{ ...card(e1), watched: true }, { ...card(e2), watched: true }, otherSeasonWatched];
     const liveCard = card(e3);
     const sections = { ...emptySections(), watched: watchedEntries, watchNext: [liveCard] };
 
     const result = unwatchSeasonInSections(sections, 1, new Set([1, 2]));
 
-    expect(result.watched).toEqual([]);
+    expect(result.watched).toEqual([otherSeasonWatched]);
     expect(result.watchNext[0].episode.id).toBe(3);
     expect(result.watchNext[0].upcomingEpisodes.map((e) => e.id)).toEqual([1, 2]);
   });
 
-  it("restores a fresh card when no live card exists for the show", () => {
+  it("restores a fresh notStarted card (not watchNext) when no live card exists and no watch history remains", () => {
     const e1 = episode(1, 1, 1);
     const e2 = episode(2, 1, 2);
     const watchedEntries = [{ ...card(e1), watched: true }, { ...card(e2), watched: true }];
@@ -311,9 +355,25 @@ describe("unwatchSeasonInSections", () => {
 
     const result = unwatchSeasonInSections(sections, 1, new Set([1, 2]));
 
-    expect(result.watchNext).toHaveLength(1);
-    expect(result.watchNext[0].episode.id).toBe(1);
-    expect(result.watchNext[0].upcomingEpisodes.map((e) => e.id)).toEqual([2]);
+    expect(result.watchNext).toEqual([]);
+    expect(result.notStarted).toHaveLength(1);
+    expect(result.notStarted[0].episode.id).toBe(1);
+    expect(result.notStarted[0].upcomingEpisodes.map((e) => e.id)).toEqual([2]);
+  });
+
+  it("reclassifies a live Watch Next card to Not Started when the whole season being unwatched empties its watch history", () => {
+    const e1 = episode(1, 1, 1);
+    const e2 = episode(2, 1, 2);
+    const watchedEntries = [{ ...card(e1), watched: true }, { ...card(e2), watched: true }];
+    const liveCard = card(episode(3, 1, 3));
+    const sections = { ...emptySections(), watched: watchedEntries, watchNext: [liveCard] };
+
+    const result = unwatchSeasonInSections(sections, 1, new Set([1, 2]));
+
+    expect(result.watchNext).toEqual([]);
+    expect(result.notStarted).toHaveLength(1);
+    expect(result.notStarted[0].episode.id).toBe(3);
+    expect(result.notStarted[0].upcomingEpisodes.map((e) => e.id)).toEqual([1, 2]);
   });
 
   it("is a no-op when nothing in the season is currently watched", () => {

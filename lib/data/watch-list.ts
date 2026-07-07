@@ -198,18 +198,14 @@ export async function fetchWatchedPage(
 // next unwatched episode - shows with no unwatched episode left in our
 // cached catalog (fully caught up) get no live card, matching the mock
 // reducers' behavior in WatchListStore.tsx.
-export async function getWatchListSections(): Promise<WatchListSections> {
+export async function getWatchListSections(userId: string): Promise<WatchListSections> {
   const empty: WatchListSections = { watched: [], hasMoreWatched: false, watchNext: [], watchLater: [], notStarted: [] };
 
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return empty;
 
   const [{ data: settings }, { data: tracked }] = await Promise.all([
-    supabase.from("user_settings").select("watched_section_days").eq("user_id", user.id).maybeSingle(),
-    supabase.from("tracked_shows").select("show_id, added_at").eq("user_id", user.id).is("removed_at", null),
+    supabase.from("user_settings").select("watched_section_days").eq("user_id", userId).maybeSingle(),
+    supabase.from("tracked_shows").select("show_id, added_at").eq("user_id", userId).is("removed_at", null),
   ]);
   const watchedSectionDays = settings?.watched_section_days ?? DEFAULT_WATCHED_SECTION_DAYS;
 
@@ -225,7 +221,7 @@ export async function getWatchListSections(): Promise<WatchListSections> {
   // literally can't drift out of sync with each other. Independent of
   // whether the user has any currently-tracked shows at all.
   const [watchedPage, showRows, episodeRows, watchedRows] = await Promise.all([
-    fetchWatchedPage(supabase, user.id, 0),
+    fetchWatchedPage(supabase, userId, 0),
     showIds.length === 0
       ? Promise.resolve([])
       : supabase
@@ -252,7 +248,7 @@ export async function getWatchListSections(): Promise<WatchListSections> {
           supabase
             .from("watched_episodes")
             .select("episode_id, watched_at, watch_count", withCount ? { count: "exact" } : undefined)
-            .eq("user_id", user.id)
+            .eq("user_id", userId)
             .order("episode_id")
             .range(from, to),
         ),

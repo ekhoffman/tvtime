@@ -36,11 +36,16 @@ export function AppProviders({ children }: { children: ReactNode }) {
     // independent full runs raced each other's offset-based pagination
     // requests against the same live tables.
     let ignore = false;
+    // Sequenced (not Promise.all) on purpose: getWatchListSections needs the
+    // user's id, and getUser() is one cheap auth-server round trip - cheaper
+    // than having getWatchListSections independently re-verify the session
+    // itself (which it used to do, duplicating this exact call).
     getUser().then((u) => {
-      if (!ignore) setUser(u);
-    });
-    getWatchListSections().then((s) => {
-      if (!ignore) setSections(s);
+      if (ignore) return;
+      setUser(u);
+      getWatchListSections(u.id).then((s) => {
+        if (!ignore) setSections(s);
+      });
     });
     return () => {
       ignore = true;

@@ -3,6 +3,7 @@
 import { createContext, useContext, useState } from "react";
 import type { Episode, EpisodeWithWatchState, Season, ShowSummary, WatchListSections } from "@/lib/data/types";
 import { hasAired } from "@/lib/data/episode-utils";
+import { useUser } from "@/lib/state/UserProvider";
 import {
   getMoreWatchedEpisodes,
   incrementRewatch as incrementRewatchAction,
@@ -183,6 +184,7 @@ export function WatchListStoreProvider({
   initial: WatchListSections;
   children: React.ReactNode;
 }) {
+  const { id: userId } = useUser();
   const [sections, setSections] = useState(initial);
   const [loadingMoreWatched, setLoadingMoreWatched] = useState(false);
   const [localOverrides, setLocalOverrides] = useState<Map<number, { watched: boolean; watchCount: number }>>(
@@ -245,7 +247,7 @@ export function WatchListStoreProvider({
     const current = sections[section][index];
     const nextEpisodeId = current.upcomingEpisodes.length > 0 ? current.upcomingEpisodes[0].id : null;
     setSections((prev) => advanceEpisode(prev, section, index));
-    markEpisodeWatched(current.episode.id, current.show.id).catch((err) => console.error("Failed to persist watched episode", err));
+    markEpisodeWatched(current.episode.id, current.show.id, userId).catch((err) => console.error("Failed to persist watched episode", err));
     return nextEpisodeId;
   }
 
@@ -253,7 +255,7 @@ export function WatchListStoreProvider({
     const card = sections[location.section][location.cardIndex];
     const episodeId = card.upcomingEpisodes[location.queueIndex].id;
     setSections((prev) => markQueuedEpisodeWatched(prev, location));
-    markEpisodeWatched(episodeId, card.show.id).catch((err) => console.error("Failed to persist watched episode", err));
+    markEpisodeWatched(episodeId, card.show.id, userId).catch((err) => console.error("Failed to persist watched episode", err));
   }
 
   function incrementRewatch(watchedIndex: number) {
@@ -265,23 +267,23 @@ export function WatchListStoreProvider({
       list[watchedIndex] = updated;
       return { ...prev, watched: list };
     });
-    incrementRewatchAction(watchedCard.episode.id, watchedCard.show.id).catch((err) => console.error("Failed to persist rewatch", err));
+    incrementRewatchAction(watchedCard.episode.id, watchedCard.show.id, userId).catch((err) => console.error("Failed to persist rewatch", err));
   }
 
   function markUnwatched(watchedIndex: number) {
     const episodeId = sections.watched[watchedIndex].episode.id;
     setSections((prev) => unwatchEpisode(prev, watchedIndex));
-    unmarkEpisodeWatched(episodeId).catch((err) => console.error("Failed to persist unwatched episode", err));
+    unmarkEpisodeWatched(episodeId, userId).catch((err) => console.error("Failed to persist unwatched episode", err));
   }
 
   function markSeasonWatched(showId: number, episodeIds: Set<number>) {
     setSections((prev) => markSeasonWatchedInSections(prev, showId, episodeIds));
-    markSeasonWatchedAction(showId, Array.from(episodeIds)).catch((err) => console.error("Failed to persist season watched", err));
+    markSeasonWatchedAction(showId, Array.from(episodeIds), userId).catch((err) => console.error("Failed to persist season watched", err));
   }
 
   function unwatchSeason(showId: number, episodeIds: Set<number>) {
     setSections((prev) => unwatchSeasonInSections(prev, showId, episodeIds));
-    unwatchSeasonAction(Array.from(episodeIds)).catch((err) => console.error("Failed to persist season unwatched", err));
+    unwatchSeasonAction(Array.from(episodeIds), userId).catch((err) => console.error("Failed to persist season unwatched", err));
   }
 
   function removeShowFromActive(showId: number) {
@@ -293,13 +295,13 @@ export function WatchListStoreProvider({
       return next;
     });
     setExplicitlyUntrackedShowIds((prev) => new Set(prev).add(showId));
-    untrackShow(showId).catch((err) => console.error("Failed to persist untrack", err));
+    untrackShow(showId, userId).catch((err) => console.error("Failed to persist untrack", err));
   }
 
   function addShowToNotStarted(show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[]) {
     setSections((prev) => addToNotStartedSection(prev, show, episode, upcomingEpisodes));
     clearExplicitlyUntracked(show.id);
-    trackShow(show.id).catch((err) => console.error("Failed to persist track", err));
+    trackShow(show.id, userId).catch((err) => console.error("Failed to persist track", err));
   }
 
   function addShowToNotStartedAndMarkWatched(
@@ -312,15 +314,15 @@ export function WatchListStoreProvider({
       watchedEpisodeId === episode.id && upcomingEpisodes.length > 0 ? upcomingEpisodes[0].id : null;
     setSections((prev) => addToNotStartedAndMarkWatchedSection(prev, show, episode, upcomingEpisodes, watchedEpisodeId));
     clearExplicitlyUntracked(show.id);
-    trackShow(show.id).catch((err) => console.error("Failed to persist track", err));
-    markEpisodeWatched(watchedEpisodeId, show.id).catch((err) => console.error("Failed to persist watched episode", err));
+    trackShow(show.id, userId).catch((err) => console.error("Failed to persist track", err));
+    markEpisodeWatched(watchedEpisodeId, show.id, userId).catch((err) => console.error("Failed to persist watched episode", err));
     return nextEpisodeId;
   }
 
   function trackShowOnly(showId: number) {
     setExtraTrackedShowIds((prev) => new Set(prev).add(showId));
     clearExplicitlyUntracked(showId);
-    trackShow(showId).catch((err) => console.error("Failed to persist track", err));
+    trackShow(showId, userId).catch((err) => console.error("Failed to persist track", err));
   }
 
   function reconcileTrackedFromServer(showId: number, tracked: boolean) {
@@ -335,24 +337,24 @@ export function WatchListStoreProvider({
 
   function markLocalWatched(episodeId: number, showId: number) {
     setLocalOverrides((prev) => new Map(prev).set(episodeId, { watched: true, watchCount: 1 }));
-    markEpisodeWatched(episodeId, showId).catch((err) => console.error("Failed to persist watched episode", err));
+    markEpisodeWatched(episodeId, showId, userId).catch((err) => console.error("Failed to persist watched episode", err));
   }
 
   function incrementLocalRewatch(episodeId: number, showId: number, baseWatchCount: number) {
     const current = localOverrides.get(episodeId)?.watchCount ?? baseWatchCount;
     setLocalOverrides((prev) => new Map(prev).set(episodeId, { watched: true, watchCount: current + 1 }));
-    incrementRewatchAction(episodeId, showId).catch((err) => console.error("Failed to persist rewatch", err));
+    incrementRewatchAction(episodeId, showId, userId).catch((err) => console.error("Failed to persist rewatch", err));
   }
 
   function markLocalUnwatched(episodeId: number) {
     setLocalOverrides((prev) => new Map(prev).set(episodeId, { watched: false, watchCount: 1 }));
-    unmarkEpisodeWatched(episodeId).catch((err) => console.error("Failed to persist unwatched episode", err));
+    unmarkEpisodeWatched(episodeId, userId).catch((err) => console.error("Failed to persist unwatched episode", err));
   }
 
   function loadMoreWatched() {
     if (loadingMoreWatched) return;
     setLoadingMoreWatched(true);
-    getMoreWatchedEpisodes(sections.watched.length)
+    getMoreWatchedEpisodes(sections.watched.length, userId)
       .then(({ cards, hasMore }) => {
         setSections((prev) => ({ ...prev, watched: [...cards, ...prev.watched], hasMoreWatched: hasMore }));
       })

@@ -1,20 +1,10 @@
 import type { EpisodeDetail } from "@/lib/data/types";
 import { createClient } from "@/lib/supabase/client";
 
-export async function getEpisodeDetail(episodeId: number): Promise<EpisodeDetail | null> {
+export async function getEpisodeDetail(episodeId: number, userId: string): Promise<EpisodeDetail | null> {
   const supabase = createClient();
 
-  // The episode row and the current user don't depend on each other, so
-  // fetch them as one round trip instead of two sequential ones - this
-  // function's original server-side version paid negligible latency per
-  // round trip, but from the browser each one is a real network hop, and
-  // this used to be 4 of them back to back.
-  const [{ data: episode }, {
-    data: { user },
-  }] = await Promise.all([
-    supabase.from("episodes").select("*, shows(name)").eq("id", episodeId).maybeSingle(),
-    supabase.auth.getUser(),
-  ]);
+  const { data: episode } = await supabase.from("episodes").select("*, shows(name)").eq("id", episodeId).maybeSingle();
   if (!episode) return null;
 
   // A regular episode's dots/swipe adjacency is the show's full run (every
@@ -27,9 +17,11 @@ export async function getEpisodeDetail(episodeId: number): Promise<EpisodeDetail
   // type="regular" here too keeps specials from sneaking into a regular
   // episode's carousel via a shared season_id.
   //
-  // This and the watched-row lookup both only need `episode`/`user`, not
-  // each other, so they also run as one round trip rather than two.
-  const [{ data: showEpisodes }, { data: watchedRow }] = await Promise.all([
+  // This, the watched-row lookup, and the tracked-status lookup all only
+  // need `episode`, not each other, so they run as one round trip rather
+  // than several. showTracked is a fresh, authoritative signal - see
+  // EpisodeDetail's showTracked field.
+  const [{ data: showEpisodes }, { data: watchedRow }, { data: tracked }] = await Promise.all([
     episode.type === "regular"
       ? supabase
           .from("episodes")
@@ -39,9 +31,8 @@ export async function getEpisodeDetail(episodeId: number): Promise<EpisodeDetail
           .order("season_number")
           .order("episode_number")
       : supabase.from("episodes").select("id").eq("show_id", episode.show_id).neq("type", "regular").order("airdate"),
-    user
-      ? supabase.from("watched_episodes").select("watch_count").eq("user_id", user.id).eq("episode_id", episodeId).maybeSingle()
-      : Promise.resolve({ data: null }),
+    supabase.from("watched_episodes").select("watch_count").eq("user_id", userId).eq("episode_id", episodeId).maybeSingle(),
+    supabase.from("tracked_shows").select("id").eq("user_id", userId).eq("show_id", episode.show_id).is("removed_at", null).maybeSingle(),
   ]);
 
   const watched = Boolean(watchedRow);
@@ -62,5 +53,6 @@ export async function getEpisodeDetail(episodeId: number): Promise<EpisodeDetail
     watchCount,
     showName: (episode.shows as unknown as { name: string } | null)?.name ?? "",
     episodeIds: (showEpisodes ?? []).map((e) => e.id),
+    showTracked: Boolean(tracked),
   };
 }
