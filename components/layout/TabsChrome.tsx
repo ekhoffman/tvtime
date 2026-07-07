@@ -18,7 +18,7 @@ export function TabsChrome() {
     // to stay above ShowCard's content since it never shares a stacking
     // context with the scrolled list at all anymore.
     //
-    // pt-12 (not pt-6) is a deliberate permanent buffer, not a design
+    // pt-10 (not pt-6) is a deliberate permanent buffer, not a design
     // choice: right after login (client-side auth transition, never a real
     // page load), iOS Chrome's address-bar chrome briefly renders expanded
     // over the top of the page before collapsing, and debug-overlay data
@@ -29,11 +29,12 @@ export function TabsChrome() {
     // makes it harmless: extra blank space above the title reserves enough
     // room that the toolbar can only ever cover blank background, never the
     // actual title/icon content beneath it - a permanent small gap here
-    // beats an intermittent cropped header there. Was pt-20 - dialed back
-    // after that read as an oversized permanent gap on an already-correct
-    // load; pt-12 is a middle-ground guess, not a re-confirmed safe minimum,
-    // so re-verify the cutoff is still actually prevented after this change.
-    <div className="shrink-0 px-5 pt-12" style={{ background: "var(--color-bg)" }}>
+    // beats an intermittent cropped header there. Went pt-20 -> pt-12 -> here
+    // as the gap kept reading as oversized on an already-correct load; each
+    // step is a guess re-confirmed only by the user's own retest, not a
+    // re-derived safe minimum - re-verify the cutoff is still actually
+    // prevented after this change too.
+    <div className="shrink-0 px-5 pt-10" style={{ background: "var(--color-bg)" }}>
       <div className="flex items-center justify-between">
         <h1 className="text-3xl font-black" style={{ color: "var(--color-text-primary)" }}>
           {active === "watch-list" ? (
