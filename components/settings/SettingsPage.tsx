@@ -23,8 +23,19 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="flex items-center gap-3 px-5 pb-2 pt-6">
+    // overscroll-y-contain prevents a drag past this container's own
+    // top/bottom from bleeding into the document underneath and rubber-
+    // banding a second time there - felt like two nested elastic
+    // containers instead of one. See TabsLayout's identical fix for the
+    // full explanation.
+    <div className="h-full overflow-y-auto overscroll-y-contain">
+      {/* pt-20 (not pt-6): same permanent buffer as TabsChrome, and for the
+          same reason - reaching this page is always a client-side
+          navigation, never a real page load, and iOS Chrome's address-bar
+          chrome can briefly render expanded over the top of a freshly
+          mounted page in exactly that case. The buffer just gives it
+          nothing but blank space to cover instead of the back button/title. */}
+      <div className="flex items-center gap-3 px-5 pb-2 pt-20">
         <Link to="/" aria-label="Back">
           <CircleIconButton background="var(--color-pill)" shadow={false}>
             <svg width="9" height="15" viewBox="0 0 9 15">
