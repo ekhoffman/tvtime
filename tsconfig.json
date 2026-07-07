@@ -19,9 +19,5 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx", "**/*.mts"],
-  "exclude": [
-    "node_modules",
-    "app/**/*",
-    "middleware.ts"
-  ]
+  "exclude": ["node_modules"]
 }

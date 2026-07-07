@@ -1,8 +1,7 @@
 import type { EpisodeDetail } from "@/lib/data/types";
 
-// Pure, environment-agnostic - kept out of episodes.ts so client components
-// (e.g. EpisodeSheetContent) can import this without also pulling in that
-// file's server-only Supabase client (next/headers can't be bundled client-side).
+// Pure, no I/O - kept out of episodes.ts so components can import this
+// without pulling in that file's Supabase client too.
 export function getAdjacentEpisodeIds(episode: EpisodeDetail): { prevId: number | null; nextId: number | null } {
   const idx = episode.episodeIds.indexOf(episode.id);
   return {

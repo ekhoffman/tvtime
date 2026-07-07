@@ -1,10 +1,12 @@
 import { defineConfig, globalIgnores } from "eslint/config";
-import nextVitals from "eslint-config-next/core-web-vitals";
-import nextTs from "eslint-config-next/typescript";
+import js from "@eslint/js";
+import tseslint from "typescript-eslint";
+import reactHooks from "eslint-plugin-react-hooks";
 
 const eslintConfig = defineConfig([
-  ...nextVitals,
-  ...nextTs,
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  reactHooks.configs.flat["recommended-latest"],
   {
     rules: {
       // Allow underscore-prefixed params to signal "intentionally unused" -
@@ -13,17 +15,14 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
     },
   },
-  // Override default ignores of eslint-config-next.
   globalIgnores([
-    // Default ignores of eslint-config-next:
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
-    // Cloudflare adapter build output (generated):
-    ".open-next/**",
+    "dist/**",
     // Design reference files, not part of the app (see design/README.md):
     "design/**",
+    // One-off Node maintenance/import scripts, run directly via `node
+    // scripts/x.mjs` - not part of the built app, and not worth teaching
+    // this config a Node globals environment just for four files.
+    "scripts/**",
   ]),
 ]);
 
