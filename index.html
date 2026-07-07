@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="h-full antialiased">
+<html lang="en" class="h-full overflow-x-hidden antialiased">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -24,7 +24,7 @@
       })();
     </script>
   </head>
-  <body class="flex h-full flex-col font-sans">
+  <body class="flex h-full flex-col overflow-x-hidden overscroll-x-none font-sans">
     <!-- h-full (not min-h-full) matters: min-height is only a floor, so
          body was still free to grow taller than the viewport to fit its
          content - which left nothing in the html/body/#root chain actually
@@ -38,9 +38,18 @@
          looked like: the supposedly-internal scroll container never
          actually scrolled internally - the whole document scrolled
          instead, dragging "non-scrolling" siblings like the tab header
-         along with it. overflow: hidden is deliberately NOT added here -
-         other routes (Show Detail, Settings) still rely on real
-         document-level scrolling, which this must not break. -->
+         along with it. overflow: hidden is deliberately NOT added on the Y
+         axis here - other routes (Show Detail, Settings) still rely on real
+         document-level vertical scrolling, which this must not break. The
+         X axis is a different story: this app has no legitimate horizontal
+         scroll anywhere, and a real device showed a brief, narrow
+         horizontal scroll range on first load (self-correcting after any
+         actual resize/reflow) - almost certainly the same class of iOS UI
+         chrome geometry not being settled at first paint that's caused
+         every other cropping/scroll oddity in this app, just affecting
+         width this time instead of height. overflow-x-hidden (both here and
+         on <html> above) plus overscroll-x-none just removes the entire
+         axis outright rather than chasing the exact cause again. -->
     <div id="root" class="min-h-0 min-w-0 flex-1"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
