@@ -51,20 +51,18 @@ export function BottomSheet({
         className="absolute inset-0 h-full w-full"
         style={{ background: "rgba(0,0,0,0.45)", backdropFilter: "blur(2px)" }}
       />
+      {/* No drag handle: it's a visual affordance for a drag-to-dismiss
+          gesture this app doesn't implement anywhere - showing one would be
+          actively misleading. pt-4 replaces the spacing that row used to
+          provide, so content still clears the rounded top corner. */}
       <div
         ref={sheetRef}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        className="absolute inset-x-0 bottom-0 flex flex-col overflow-hidden rounded-t-[28px] shadow-2xl outline-none"
+        className="absolute inset-x-0 bottom-0 flex flex-col overflow-hidden rounded-t-[28px] pt-4 shadow-2xl outline-none"
         style={{ height: `${heightPercent}%`, background: "var(--color-card)" }}
       >
-        <div className="flex shrink-0 justify-center pb-1.5 pt-2.5">
-          <div
-            className="h-[5px] w-10 rounded-full opacity-40"
-            style={{ background: "var(--color-text-secondary)" }}
-          />
-        </div>
         {children}
       </div>
     </div>,
