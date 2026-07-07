@@ -30,19 +30,19 @@ export function SettingsPage() {
     // containers instead of one. See TabsLayout's identical fix for the
     // full explanation.
     <div className="h-full overflow-y-auto overscroll-y-contain">
-      {/* pt-10 (not pt-6): same permanent buffer as TabsChrome, and for the
+      {/* pt-11 (not pt-6): same permanent buffer as TabsChrome, and for the
           same reason - reaching this page is always a client-side
           navigation, never a real page load, and iOS Chrome's address-bar
           chrome can briefly render expanded over the top of a freshly
           mounted page in exactly that case. The buffer just gives it
           nothing but blank space to cover instead of the back button/title. */}
-      <div className="flex items-center gap-3 px-5 pb-2 pt-10">
+      <div className="flex items-center gap-3 px-5 pb-2 pt-11">
         <Link to="/" aria-label="Back">
-          <CircleIconButton background="var(--color-pill)" shadow={false}>
+          <CircleIconButton background="var(--color-accent)" shadow={false}>
             <svg width="9" height="15" viewBox="0 0 9 15">
               <path
                 d="M8 1L1 7.5L8 14"
-                stroke="var(--color-text-secondary)"
+                stroke="#fff"
                 strokeWidth="2"
                 fill="none"
                 strokeLinecap="round"

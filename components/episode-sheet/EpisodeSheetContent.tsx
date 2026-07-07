@@ -105,7 +105,17 @@ export function EpisodeSheetContent({
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col"
+      // touch-pan-y (touch-action: pan-y): without it, the browser's default
+      // touch-action leaves horizontal drags ambiguous, and on a real touch
+      // device (unlike a mouse-drag test, which always fires a clean
+      // pointerup) it appears to hand an in-progress horizontal drag off to
+      // native gesture handling and fire pointercancel instead of pointerup
+      // - meaning handlePointerUp's swipe-distance check never runs at all.
+      // Restricting native handling to vertical panning only leaves
+      // horizontal drags entirely to our own pointer handlers below, while
+      // the synopsis body's own vertical scroll (inside this same tree)
+      // still works exactly as before.
+      className="flex min-h-0 flex-1 flex-col touch-pan-y"
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
     >
@@ -119,7 +129,7 @@ export function EpisodeSheetContent({
         />
         {backHref && (
           <Link to={backHref} aria-label="Back to Watch List" className="absolute left-3 top-3 z-10">
-            <CircleIconButton size={34}>
+            <CircleIconButton size={34} background="var(--color-accent)">
               <svg width="9" height="15" viewBox="0 0 9 15">
                 <path d="M8 1L1 7.5L8 14" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -142,7 +152,7 @@ export function EpisodeSheetContent({
             onClick={() => navigateToEpisode(prevId)}
             className={backHref ? "absolute left-3 bottom-4" : "absolute left-3 top-4"}
           >
-            <CircleIconButton size={34}>
+            <CircleIconButton size={34} background="var(--color-accent)">
               <svg width="9" height="15" viewBox="0 0 9 15">
                 <path d="M8 1L1 7.5L8 14" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -156,7 +166,7 @@ export function EpisodeSheetContent({
             onClick={() => navigateToEpisode(nextId)}
             className={backHref ? "absolute right-3 bottom-4" : "absolute right-3 top-4"}
           >
-            <CircleIconButton size={34}>
+            <CircleIconButton size={34} background="var(--color-accent)">
               <svg width="9" height="15" viewBox="0 0 9 15">
                 <path d="M1 1L8 7.5L1 14" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
               </svg>

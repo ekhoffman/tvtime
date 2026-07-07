@@ -171,7 +171,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           position 0 this renders in the same visual spot the old absolute-inside-
           the-hero version did, so there's no visible change at initial load. */}
       <Link to="/" aria-label="Back" className="fixed left-5 top-5 z-30">
-        <CircleIconButton size={34}>
+        <CircleIconButton size={34} background="var(--color-accent)">
           <BackIcon />
         </CircleIconButton>
       </Link>
@@ -184,7 +184,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           onClick={() => setMenuOpen(true)}
           className="fixed right-5 top-5 z-30"
         >
-          <CircleIconButton size={34}>
+          <CircleIconButton size={34} background="var(--color-accent)">
             <OverflowIcon />
           </CircleIconButton>
         </button>
@@ -284,7 +284,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
         <div className="mt-2 flex items-center gap-1.5">
           <div className="flex w-[55px] shrink-0 justify-start">
             <Link to="/" aria-label="Back">
-              <CircleIconButton size={26}>
+              <CircleIconButton size={26} background="var(--color-accent)">
                 <BackIcon />
               </CircleIconButton>
             </Link>
@@ -298,7 +298,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
             {isEpisodesTab && <Checkmark filled={watchedAll} size={26} onClick={handleShowCheckmark} label={`Mark ${show.name} watched`} />}
             {tracked && (
               <button type="button" aria-label="More options" onClick={() => setMenuOpen(true)}>
-                <CircleIconButton size={24}>
+                <CircleIconButton size={24} background="var(--color-accent)">
                   <OverflowIcon />
                 </CircleIconButton>
               </button>
