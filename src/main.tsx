@@ -17,6 +17,19 @@ import "@fontsource/figtree/900.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "./globals.css";
 
+// Some mobile browsers (notably iOS Safari/Chrome-on-iOS, on a tab restore
+// or PWA-style reload - never on a genuinely fresh local dev navigation,
+// which is why this never showed up in testing) try to restore the page's
+// previous scroll position on load, on top of whatever WatchListView's own
+// mount effect explicitly scrolls to - a one-time override applied *after*
+// ours runs, landing the page somewhere neither of us intended and not
+// correcting again until the user's own next scroll gesture. Opting out
+// entirely makes our own explicit scroll-to-Watch-Next logic the only thing
+// ever setting scroll position on load.
+if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
+  window.history.scrollRestoration = "manual";
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
