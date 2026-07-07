@@ -99,6 +99,14 @@ export type WatchListStoreValue = {
    *  `sections.hasMoreWatched`). No-op while already loading. */
   loadMoreWatched: () => void;
   loadingMoreWatched: boolean;
+  /** Bumped by TabsChrome's "Watch List" title tap - WatchListView watches
+   *  this to re-run its mount-time scroll-to-Watch-Next logic on demand.
+   *  TabsChrome and WatchListView are rendered as siblings under
+   *  TabsLayout (chrome + <Outlet/>), not nested, so this shared store is
+   *  the simplest way for one to signal the other without introducing a
+   *  separate context just for this. */
+  returnHomeSignal: number;
+  requestReturnHome: () => void;
 };
 
 // Some episodes (e.g. a show's current Watch List card, or one queued behind
@@ -187,6 +195,7 @@ export function WatchListStoreProvider({
   const { id: userId } = useUser();
   const [sections, setSections] = useState(initial);
   const [loadingMoreWatched, setLoadingMoreWatched] = useState(false);
+  const [returnHomeSignal, setReturnHomeSignal] = useState(0);
   const [localOverrides, setLocalOverrides] = useState<Map<number, { watched: boolean; watchCount: number }>>(
     new Map()
   );
@@ -362,6 +371,10 @@ export function WatchListStoreProvider({
       .finally(() => setLoadingMoreWatched(false));
   }
 
+  function requestReturnHome() {
+    setReturnHomeSignal((n) => n + 1);
+  }
+
   const value: WatchListStoreValue = {
     sections,
     findLiveCard,
@@ -385,6 +398,8 @@ export function WatchListStoreProvider({
     markLocalUnwatched,
     loadMoreWatched,
     loadingMoreWatched,
+    returnHomeSignal,
+    requestReturnHome,
   };
 
   return <WatchListStoreContext.Provider value={value}>{children}</WatchListStoreContext.Provider>;

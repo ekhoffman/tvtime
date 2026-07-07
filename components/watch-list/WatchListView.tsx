@@ -86,6 +86,13 @@ export function WatchListView() {
   // scroll by the resulting delta and cancel that shift out.
   const pendingScrollAnchor = useRef<number | null>(null);
 
+  // Tracks whether the scroll-to-target effect below is running for the
+  // initial mount or because TabsChrome's "Watch List" title was tapped
+  // (store.returnHomeSignal bumped) - the former should land instantly (no
+  // visible animation on load), the latter reads better as a deliberate,
+  // animated jump back to the top of the feed.
+  const isInitialMount = useRef(true);
+
   useLayoutEffect(() => {
     // Land on Watch Next by default; if there's nothing there, the next-best
     // "what should I do now" section, in the same top-to-bottom order they render.
@@ -112,17 +119,21 @@ export function WatchListView() {
       // getBoundingClientRect is always viewport-relative regardless of any
       // positioned ancestors in between, so this is immune to that class of bug.
       const targetTop = target.getBoundingClientRect().top + window.scrollY;
-      window.scrollTo({ top: targetTop - headerHeight - GAP_PX });
+      window.scrollTo({ top: targetTop - headerHeight - GAP_PX, behavior: isInitialMount.current ? "auto" : "smooth" });
     }
+    isInitialMount.current = false;
     // Deliberately synchronous, not deferred to a follow-up effect: this has
     // to land before the browser's first paint, which is exactly what
     // useLayoutEffect guarantees for a same-tick setState - see the ready
     // flag's own comment above and its use in the render below.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setReady(true);
-    // Intentionally run only once on mount, to land on the initial scroll position.
+    // Runs once on mount, and again every time store.returnHomeSignal is
+    // bumped (TabsChrome's "Watch List" title tap) - deliberately not
+    // depending on `sections` itself, so marking something watched elsewhere
+    // doesn't also yank the scroll position back to Watch Next.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [store.returnHomeSignal]);
 
   useLayoutEffect(() => {
     const anchorBefore = pendingScrollAnchor.current;
