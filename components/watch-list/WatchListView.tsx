@@ -80,11 +80,6 @@ export function WatchListView() {
   const watchNextRef = useRef<HTMLDivElement>(null);
   const watchLaterRef = useRef<HTMLDivElement>(null);
   const notStartedRef = useRef<HTMLDivElement>(null);
-  // Set right before an action that changes the Watched section's card count
-  // (which shifts everything below it, since Watched renders above Watch Next).
-  // Holds the Watch Next label's viewport position so the effect below can
-  // scroll by the resulting delta and cancel that shift out.
-  const pendingScrollAnchor = useRef<number | null>(null);
 
   // Tracks whether the scroll-to-target effect below is running for the
   // initial mount or because TabsChrome's "Watch List" title was tapped
@@ -149,30 +144,6 @@ export function WatchListView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.returnHomeSignal]);
 
-  // TEMPORARY diagnostic for a reported scroll-jump bug when marking an
-  // episode watched/unwatched - remove once actually diagnosed.
-  const [debugLine, setDebugLine] = useState<string | null>(null);
-
-  useLayoutEffect(() => {
-    const anchorBefore = pendingScrollAnchor.current;
-    if (anchorBefore === null) return;
-    pendingScrollAnchor.current = null;
-    const anchorAfter = watchNextRef.current?.getBoundingClientRect().top;
-    if (anchorAfter === undefined) return;
-    const container = document.getElementById("tab-scroll-container");
-    const scrollTopBefore = container?.scrollTop;
-    const delta = anchorAfter - anchorBefore;
-    container?.scrollBy(0, delta);
-    const scrollTopAfter = container?.scrollTop;
-    setDebugLine(
-      `anchorBefore=${Math.round(anchorBefore)} anchorAfter=${Math.round(anchorAfter)} delta=${Math.round(delta)} scrollTop ${Math.round(scrollTopBefore ?? -1)}->${Math.round(scrollTopAfter ?? -1)}`
-    );
-  }, [sections]);
-
-  function captureScrollAnchor() {
-    pendingScrollAnchor.current = watchNextRef.current?.getBoundingClientRect().top ?? null;
-  }
-
   function handleToggle(section: SectionKey, index: number) {
     const card = sections[section][index];
     if (!card.watched) {
@@ -180,7 +151,6 @@ export function WatchListView() {
       // getWatchListSections), but this still routes through the shared
       // guard for consistency with Show Detail/the Episode Sheet.
       unairedConfirm.guard(hasAired(card.episode.airdate), () => {
-        captureScrollAnchor();
         store.markWatched(section, index);
       });
     } else {
@@ -197,7 +167,6 @@ export function WatchListView() {
 
   function handleMarkUnwatched() {
     if (rewatchTarget === null) return;
-    captureScrollAnchor();
     store.markUnwatched(rewatchTarget);
     setRewatchTarget(null);
   }
@@ -306,14 +275,6 @@ export function WatchListView() {
         />
         <UnairedEpisodeModal open={unairedConfirm.open} onConfirm={unairedConfirm.confirm} onCancel={unairedConfirm.cancel} />
       </div>
-      {debugLine && (
-        <div
-          className="fixed inset-x-2 bottom-2 z-50 rounded-lg p-2 font-mono text-[10px] leading-tight text-white"
-          style={{ background: "rgba(0,0,0,0.85)", pointerEvents: "none" }}
-        >
-          {debugLine}
-        </div>
-      )}
     </div>
   );
 }

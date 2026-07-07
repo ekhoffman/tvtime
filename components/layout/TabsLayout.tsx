@@ -26,21 +26,21 @@ export function TabsLayout() {
           pt-20 buffer in TabsChrome made that unnecessary), so containing
           it here just removes the janky double-bounce with nothing to
           trade off. */}
-      {/* overflowAnchor: "none" - disables the browser's own automatic
-          scroll-anchoring for this container. WatchListView already has its
-          own explicit, JS-driven scroll compensation (see its
-          pendingScrollAnchor effect) for exactly the "content changed above
-          the fold, keep the visible section anchored" problem scroll
-          anchoring also tries to solve - having both active let the
-          browser's own opaque heuristic potentially fight or double up with
-          our own logic, a plausible cause of a reported scroll jump when
-          marking an episode watched. This app's compensation is fully
-          manual and explicit, so the native feature is unneeded here. */}
-      <div
-        id="tab-scroll-container"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
-        style={{ overflowAnchor: "none" }}
-      >
+      {/* overflow-anchor is deliberately left at its default (auto), not
+          disabled: WatchListView used to also run its own hand-rolled,
+          measure-before/measure-after/scrollBy JS compensation for exactly
+          the same problem this native browser feature solves (content
+          changing off-screen above the viewport shouldn't visually move
+          what's currently in view, e.g. the Watched section quietly growing
+          every time an episode elsewhere gets marked watched). That manual
+          version was removed after real-device testing showed its `scrollBy`
+          calls reported the "correct" resulting scrollTop in JS but didn't
+          reliably paint that correction in the same frame - the same class
+          of JS-vs-paint desync this app has hit before with iOS WebKit.
+          Native scroll anchoring is a mature, hardware-accelerated browser
+          feature built for exactly this case, and is trusted here instead of
+          another custom timing fix. */}
+      <div id="tab-scroll-container" className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
         <Outlet />
       </div>
     </div>
