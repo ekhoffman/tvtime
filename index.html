@@ -3,7 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- maximum-scale=1, user-scalable=no: on the client-side post-login
+         mount (never a real page load), the page was loading zoomed in
+         slightly past initial-scale=1 - letting the edges briefly pan left/
+         right until any manual resize/pinch forced the browser to
+         recompute zoom, after which it stuck at the correct scale for the
+         rest of the session. Same underlying class of bug as every other
+         cropping/scroll oddity here (iOS UI chrome/viewport geometry not
+         settled at first paint on this exact transition), but this time a
+         scripted recalculation isn't worth attempting - every timing-based
+         fix tried for the vertical version of this bug failed outright, so
+         this instead makes the bad zoom level impossible to land on at all,
+         at the cost of disabling pinch-zoom app-wide. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>TV Time(travel)</title>
     <meta name="description" content="Personal TV show tracker" />
     <!-- Fonts are self-hosted via @fontsource, imported in src/main.tsx -
@@ -42,14 +54,12 @@
          axis here - other routes (Show Detail, Settings) still rely on real
          document-level vertical scrolling, which this must not break. The
          X axis is a different story: this app has no legitimate horizontal
-         scroll anywhere, and a real device showed a brief, narrow
-         horizontal scroll range on first load (self-correcting after any
-         actual resize/reflow) - almost certainly the same class of iOS UI
-         chrome geometry not being settled at first paint that's caused
-         every other cropping/scroll oddity in this app, just affecting
-         width this time instead of height. overflow-x-hidden (both here and
-         on <html> above) plus overscroll-x-none just removes the entire
-         axis outright rather than chasing the exact cause again. -->
+         scroll anywhere, so overflow-x-hidden (both here and on <html>
+         above) plus overscroll-x-none stay as harmless defense-in-depth,
+         though they turned out NOT to be the fix for a reported "can pan
+         left/right briefly on load" bug - that turned out to be a wrong
+         initial zoom level, not an actual overflow, fixed instead by the
+         viewport meta tag above. -->
     <div id="root" class="min-h-0 min-w-0 flex-1"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

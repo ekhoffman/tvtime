@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 type CheckmarkSize = 26 | 30 | 34 | 36 | 42;
 
@@ -26,18 +26,33 @@ export function Checkmark({
 }) {
   const stroke = STROKE_BY_SIZE[size];
 
-  // Re-keys the filled circle below on every actual watched/unwatched flip
-  // (not on unrelated re-renders where `filled` stays the same) so its
-  // pop-in animation replays each time, instead of only ever running once
-  // on mount - a plain instant color swap made a tap feel like it hadn't
-  // registered.
-  const [pulse, setPulse] = useState(0);
+  // Replays the pop-in animation on every actual watched/unwatched flip (not
+  // on unrelated re-renders where `filled` stays the same) so a plain
+  // instant color swap doesn't make a tap feel like it hadn't registered.
+  // Toggles the class off/on with a forced reflow in between, rather than
+  // React-remounting this element via a `key` change (the first approach) -
+  // that remount unmounted/reinserted a DOM node inside the Watch List's
+  // scroll container on every toggle, which the browser's own automatic
+  // scroll-anchoring (a feature separate from and unaware of this app's own
+  // manual scroll-compensation logic in WatchListView) could react to by
+  // adjusting scroll position - a very plausible cause of a reported "the
+  // feed jumps" bug. Toggling a class in place never removes anything from
+  // the DOM, so there's nothing for scroll anchoring to notice.
+  const circleRef = useRef<HTMLSpanElement>(null);
   const prevFilled = useRef(filled);
   useEffect(() => {
-    if (prevFilled.current !== filled) {
-      prevFilled.current = filled;
-      setPulse((n) => n + 1);
-    }
+    if (prevFilled.current === filled) return;
+    prevFilled.current = filled;
+    const el = circleRef.current;
+    if (!el) return;
+    el.classList.remove("animate-checkmark-pop");
+    // Reading a layout property forces the browser to flush the class
+    // removal above before the class is re-added below - without this, both
+    // changes land in the same style recalculation and the browser never
+    // "notices" the animation was removed and re-applied, so it wouldn't
+    // replay.
+    void el.offsetWidth;
+    el.classList.add("animate-checkmark-pop");
   }, [filled]);
 
   return (
@@ -53,7 +68,7 @@ export function Checkmark({
       style={{ width: size, height: size }}
     >
       <span
-        key={pulse}
+        ref={circleRef}
         className="animate-checkmark-pop flex items-center justify-center rounded-full transition-colors duration-200"
         style={{
           width: size,

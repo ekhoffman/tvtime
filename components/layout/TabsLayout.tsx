@@ -26,7 +26,21 @@ export function TabsLayout() {
           pt-20 buffer in TabsChrome made that unnecessary), so containing
           it here just removes the janky double-bounce with nothing to
           trade off. */}
-      <div id="tab-scroll-container" className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+      {/* overflowAnchor: "none" - disables the browser's own automatic
+          scroll-anchoring for this container. WatchListView already has its
+          own explicit, JS-driven scroll compensation (see its
+          pendingScrollAnchor effect) for exactly the "content changed above
+          the fold, keep the visible section anchored" problem scroll
+          anchoring also tries to solve - having both active let the
+          browser's own opaque heuristic potentially fight or double up with
+          our own logic, a plausible cause of a reported scroll jump when
+          marking an episode watched. This app's compensation is fully
+          manual and explicit, so the native feature is unneeded here. */}
+      <div
+        id="tab-scroll-container"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+        style={{ overflowAnchor: "none" }}
+      >
         <Outlet />
       </div>
     </div>
