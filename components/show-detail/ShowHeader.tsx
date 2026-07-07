@@ -75,6 +75,18 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
   const [collapsed, setCollapsed] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
+  // isShowTracked's local heuristic only has sections membership to go on,
+  // which misses a tracked show that's both fully caught up (no live card
+  // anywhere - see getWatchListSections) and whose watch history isn't part
+  // of the Watched section's currently-loaded page (paginated, most-recent
+  // first) - a completed show from a while back reads as untracked until
+  // this reconciles it against getShowDetail's own fresh, authoritative
+  // tracked_shows lookup.
+  useEffect(() => {
+    store.reconcileTrackedFromServer(show.id, show.watchStatus === "Watching");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show.id, show.watchStatus]);
+
   const watchedAll = isShowFullyWatched(seasons, store);
   const progressPercent = computeShowProgressPercent(seasons, store);
 

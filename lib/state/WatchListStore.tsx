@@ -41,11 +41,6 @@ export type WatchListStoreValue = {
   /** Whether this show appears anywhere in the Watch List (live or watched) -
    *  i.e. is tracked, regardless of whether any episode has been watched yet. */
   isShowTracked: (showId: number) => boolean;
-  /** Whether this show is tracked with nothing left to watch - present in
-   *  `watched` but with no card in any live section (the show-level version
-   *  of a Watch List card quietly disappearing once nothing aired-but-
-   *  unwatched remains - see getWatchListSections). */
-  isShowComplete: (showId: number) => boolean;
   /** Marks the card watched; returns the id of the episode that becomes the
    *  new current one for that show (if the queue had more), or null. */
   markWatched: (section: SectionKey, index: number) => number | null;
@@ -78,6 +73,16 @@ export type WatchListStoreValue = {
    *  addShowToNotStarted, there's nothing unwatched to surface as a live
    *  card, so this only writes the tracked_shows row. */
   trackShowOnly: (showId: number) => void;
+  /** Reconciles isShowTracked's local bookkeeping with a fresh, authoritative
+   *  per-show tracked status (e.g. getShowDetail's own tracked_shows lookup)
+   *  without persisting anything - unlike trackShowOnly, this doesn't mean
+   *  "track this show now", it means "the server already says this show is
+   *  tracked, make sure the local heuristic agrees." Needed because
+   *  isShowTracked only has sections membership to go on, which misses a
+   *  tracked show that's fully caught up (no live card - see
+   *  getWatchListSections) *and* whose watch history isn't part of the
+   *  Watched section's paginated page currently loaded client-side. */
+  reconcileTrackedFromServer: (showId: number, tracked: boolean) => void;
   /** Watched-state override for an episode outside the store's knowledge
    *  entirely (e.g. a special, or any episode of an untracked show) - see
    *  resolveEpisodeWatched/resolveEpisodeWatchCount. */
@@ -190,11 +195,11 @@ export function WatchListStoreProvider({
   const [extraTrackedShowIds, setExtraTrackedShowIds] = useState<Set<number>>(new Set());
   // The inverse problem: removeShowFromActive only clears a show's live
   // cards, deliberately leaving its `watched` entries in place (soft-delete -
-  // see removeShowFromActiveSections). That means isShowTracked/isShowComplete
-  // can't just check `watched` membership as proof of current tracking, or a
-  // show with any watch history would read as tracked/complete forever after
-  // being removed, until a reload re-fetches sections with it correctly
-  // excluded. This wins over any stale `watched` entry until the next
+  // see removeShowFromActiveSections). That means isShowTracked can't just
+  // check `watched` membership as proof of current tracking, or a show with
+  // any watch history would read as tracked forever after being removed,
+  // until a reload re-fetches sections with it correctly excluded. This
+  // wins over any stale `watched` entry until the next
   // re-track (trackShow/addShowToNotStarted/trackShowOnly all clear it).
   const [explicitlyUntrackedShowIds, setExplicitlyUntrackedShowIds] = useState<Set<number>>(new Set());
 
@@ -225,13 +230,6 @@ export function WatchListStoreProvider({
     if (explicitlyUntrackedShowIds.has(showId)) return false;
     const allSections: SectionKey[] = [...LIVE_SECTIONS, "watched"];
     return allSections.some((key) => sections[key].some((c) => c.show.id === showId)) || extraTrackedShowIds.has(showId);
-  }
-
-  function isShowComplete(showId: number): boolean {
-    if (explicitlyUntrackedShowIds.has(showId)) return false;
-    const hasLiveCard = LIVE_SECTIONS.some((key) => sections[key].some((c) => c.show.id === showId));
-    if (hasLiveCard) return false;
-    return sections.watched.some((c) => c.show.id === showId);
   }
 
   function clearExplicitlyUntracked(showId: number) {
@@ -325,6 +323,12 @@ export function WatchListStoreProvider({
     trackShow(showId).catch((err) => console.error("Failed to persist track", err));
   }
 
+  function reconcileTrackedFromServer(showId: number, tracked: boolean) {
+    if (!tracked) return; // isShowTracked's default (untracked) already agrees
+    setExtraTrackedShowIds((prev) => (prev.has(showId) ? prev : new Set(prev).add(showId)));
+    clearExplicitlyUntracked(showId);
+  }
+
   function findLocalOverride(episodeId: number) {
     return localOverrides.get(episodeId) ?? null;
   }
@@ -362,7 +366,6 @@ export function WatchListStoreProvider({
     findWatchedIndex,
     findQueuedEpisode,
     isShowTracked,
-    isShowComplete,
     markWatched,
     markQueuedWatched,
     incrementRewatch,
@@ -373,6 +376,7 @@ export function WatchListStoreProvider({
     addShowToNotStarted,
     addShowToNotStartedAndMarkWatched,
     trackShowOnly,
+    reconcileTrackedFromServer,
     findLocalOverride,
     markLocalWatched,
     incrementLocalRewatch,
