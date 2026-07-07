@@ -182,6 +182,7 @@ export async function fetchWatchedPage(
       watchCount: row.watch_count,
       upcomingEpisodes: [],
       badge: null,
+      watchedAt: row.watched_at,
     };
   });
 

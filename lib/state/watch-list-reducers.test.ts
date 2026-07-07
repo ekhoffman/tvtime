@@ -14,7 +14,15 @@ import type { Episode, ShowSummary, WatchListCard, WatchListSections } from "@/l
 
 const show: ShowSummary = { id: 1, name: "Show" };
 
-function episode(id: number, seasonNumber: number, episodeNumber: number, airdate = "2026-01-01"): Episode {
+// Computed relative to actual test-run time (not a fixed literal) so these
+// stay meaningfully "recent" (inside the reducers' activity window) no
+// matter when the suite runs, for tests that don't care about the exact
+// date - just that it reads as recently active.
+function daysAgo(n: number): string {
+  return new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function episode(id: number, seasonNumber: number, episodeNumber: number, airdate = daysAgo(1)): Episode {
   return { id, showId: 1, seasonId: 1, seasonNumber, episodeNumber, name: `Episode ${id}`, summary: "", airdate, isSpecial: false };
 }
 
@@ -85,12 +93,34 @@ describe("advanceEpisode", () => {
 
     expect(result.watched[0].badge).toBeNull();
   });
+
+  it("activates a Watch Later card into Watch Next once it's marked watched", () => {
+    const e1 = episode(1, 1, 1);
+    const e2 = episode(2, 1, 2);
+    const sections = { ...emptySections(), watchLater: [card(e1, [e2])] };
+
+    const result = advanceEpisode(sections, "watchLater", 0);
+
+    expect(result.watchLater).toEqual([]);
+    expect(result.watchNext).toHaveLength(1);
+    expect(result.watchNext[0].episode.id).toBe(2);
+  });
+
+  it("just drops a fully-caught-up Watch Later card rather than moving an empty one", () => {
+    const e1 = episode(1, 1, 1);
+    const sections = { ...emptySections(), watchLater: [card(e1)] };
+
+    const result = advanceEpisode(sections, "watchLater", 0);
+
+    expect(result.watchLater).toEqual([]);
+    expect(result.watchNext).toEqual([]);
+  });
 });
 
 describe("unwatchEpisode", () => {
   it("rewinds the live card's frontier back to the unwatched entry", () => {
-    const e1 = episode(1, 1, 1, "2026-01-01");
-    const e2 = episode(2, 1, 2, "2026-01-08");
+    const e1 = episode(1, 1, 1, daysAgo(8));
+    const e2 = episode(2, 1, 2, daysAgo(1));
     const watchedEntry = { ...card(e1), watched: true };
     const liveCard = card(e2);
     const sections = { ...emptySections(), watched: [watchedEntry], watchNext: [liveCard] };
@@ -103,8 +133,8 @@ describe("unwatchEpisode", () => {
   });
 
   it("requeues an out-of-order watch without disturbing the still-unwatched frontier", () => {
-    const frontier = episode(1, 1, 1, "2026-01-01");
-    const outOfOrder = episode(3, 1, 3, "2026-01-15");
+    const frontier = episode(1, 1, 1, daysAgo(15));
+    const outOfOrder = episode(3, 1, 3, daysAgo(1));
     const watchedEntry = { ...card(outOfOrder), watched: true };
     const liveCard = card(frontier);
     const sections = { ...emptySections(), watched: [watchedEntry], watchNext: [liveCard] };
@@ -113,6 +143,70 @@ describe("unwatchEpisode", () => {
 
     expect(result.watchNext[0].episode.id).toBe(1); // frontier untouched
     expect(result.watchNext[0].upcomingEpisodes.map((e) => e.id)).toEqual([3]);
+  });
+
+  it("restores the NEW badge when the unwatched entry was a season premiere", () => {
+    // A season 2 episode already watched, then a season 3 premiere watched
+    // and immediately unwatched - the restored card should get its NEW badge
+    // back rather than staying null until the next full reload.
+    const s2 = episode(1, 2, 1, daysAgo(200));
+    const s3Premiere = episode(2, 3, 1, daysAgo(8));
+    const alreadyWatched = { ...card(s2), watched: true };
+    const justUnwatched = { ...card(s3Premiere), watched: true };
+    const liveCard = card(episode(3, 3, 2, daysAgo(1))); // next queued episode, now stale
+    const sections = { ...emptySections(), watched: [alreadyWatched, justUnwatched], watchNext: [liveCard] };
+
+    const result = unwatchEpisode(sections, 1);
+
+    expect(result.watchNext[0].episode.id).toBe(2);
+    expect(result.watchNext[0].badge).toBe("NEW");
+  });
+
+  it("doesn't award a NEW badge when the unwatched entry isn't ahead of watch history", () => {
+    const s2e1 = episode(1, 2, 1, daysAgo(15));
+    const s2e2 = episode(2, 2, 2, daysAgo(8));
+    const alreadyWatched = { ...card(s2e1), watched: true };
+    const justUnwatched = { ...card(s2e2), watched: true };
+    const liveCard = card(episode(3, 2, 3, daysAgo(1)));
+    const sections = { ...emptySections(), watched: [alreadyWatched, justUnwatched], watchNext: [liveCard] };
+
+    const result = unwatchEpisode(sections, 1);
+
+    expect(result.watchNext[0].badge).toBeNull();
+  });
+
+  it("demotes a Watch Next card to Watch Later when unwatching leaves it with no recent activity", () => {
+    // The only watched entry for this show is the one being unwatched, and
+    // the restored episode's own airdate is old - nothing left to keep it
+    // "active", so it should drop out of Watch Next.
+    const stale = episode(1, 1, 1, daysAgo(200));
+    const watchedEntry = { ...card(stale), watched: true, watchedAt: new Date(Date.now() - 200 * 24 * 60 * 60 * 1000).toISOString() };
+    const liveCard = card(episode(2, 1, 2, daysAgo(200)));
+    const sections = { ...emptySections(), watched: [watchedEntry], watchNext: [liveCard] };
+
+    const result = unwatchEpisode(sections, 0);
+
+    expect(result.watchNext).toEqual([]);
+    expect(result.watchLater).toHaveLength(1);
+    expect(result.watchLater[0].episode.id).toBe(1);
+  });
+
+  it("keeps a Watch Next card active when another recent watch remains for the show", () => {
+    // The unwatched entry itself is old, but a different, more recent watch
+    // of the same show survives the removal - that alone should be enough
+    // to keep it active, regardless of this particular episode's own age.
+    const stale = episode(1, 1, 1, daysAgo(200));
+    const recentWatch = episode(2, 1, 2, daysAgo(200));
+    const staleEntry = { ...card(stale), watched: true, watchedAt: new Date(Date.now() - 200 * 24 * 60 * 60 * 1000).toISOString() };
+    const recentEntry = { ...card(recentWatch), watched: true, watchedAt: daysAgo(1) };
+    const liveCard = card(episode(3, 1, 3, daysAgo(200)));
+    const sections = { ...emptySections(), watched: [staleEntry, recentEntry], watchNext: [liveCard] };
+
+    const result = unwatchEpisode(sections, 0);
+
+    expect(result.watchNext).toHaveLength(1);
+    expect(result.watchNext[0].episode.id).toBe(1);
+    expect(result.watchLater).toEqual([]);
   });
 
   it("restores a fresh watchNext card when no live card exists for the show", () => {

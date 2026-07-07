@@ -86,6 +86,13 @@ export type WatchListCard = {
   /** remaining unwatched episodes for this show, in order, after `episode` */
   upcomingEpisodes: Episode[];
   badge?: "LATEST" | "NEW" | null;
+  /** ISO timestamp of the most recent watch this card represents - only
+   *  meaningful for entries in WatchListSections.watched (live cards don't
+   *  need it). Lets the client-side reducers recompute whether a show
+   *  should move between Watch Next/Watch Later after a mark/unmark,
+   *  mirroring getWatchListSections' own isActive rule instead of leaving a
+   *  card stuck in its origin section until the next full reload. */
+  watchedAt?: string;
 };
 
 export type WatchListSections = {
