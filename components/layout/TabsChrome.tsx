@@ -13,12 +13,11 @@ export function TabsChrome() {
   const title = active === "search" ? "Search" : "Watch List";
 
   return (
-    // z-20 (not z-10): ShowCard's inner content/checkmark are also z-10
-    // without their own card wrapper establishing a stacking context, so at
-    // equal z-index the cards (later in DOM order) would win the paint-order
-    // tie and bleed on top of this sticky header while scrolling underneath
-    // it - a strictly higher z-index here avoids depending on DOM order at all.
-    <div id="tabs-header" className="sticky top-0 z-20 px-5 pt-6" style={{ background: "var(--color-bg)" }}>
+    // Lives outside TabsLayout's scrollable container as a plain flex
+    // sibling above it now, not a sticky/stacked overlay - no z-index needed
+    // to stay above ShowCard's content since it never shares a stacking
+    // context with the scrolled list at all anymore.
+    <div className="shrink-0 px-5 pt-6" style={{ background: "var(--color-bg)" }}>
       <div className="flex items-center justify-between">
         <h1 className="text-3xl font-black" style={{ color: "var(--color-text-primary)" }}>
           {active === "watch-list" ? (

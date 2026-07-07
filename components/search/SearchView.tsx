@@ -33,14 +33,13 @@ export function SearchView() {
   // for whatever's been typed since.
   const [resultsQuery, setResultsQuery] = useState("");
 
-  // The tab switch to Search is a client-side navigation, not a full page
-  // load - the browser doesn't reset window scroll on its own for that (see
-  // ShowHeader's identical fix), so without this, switching tabs while
-  // scrolled down on the Watch List (e.g. down at Watch Next) leaves Search
-  // opening at that same scroll position, its own top hidden behind the
-  // sticky tab header.
+  // The tab switch to Search is a client-side navigation, not a fresh mount
+  // of TabsLayout's shared scroll container (see its comment) - without
+  // this, switching tabs while scrolled down on the Watch List (e.g. down at
+  // Watch Next) leaves Search opening at that same scroll position, its own
+  // top hidden above the fold.
   useEffect(() => {
-    window.scrollTo(0, 0);
+    document.getElementById("tab-scroll-container")?.scrollTo(0, 0);
   }, []);
 
   useEffect(() => {

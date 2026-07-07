@@ -128,7 +128,7 @@ export function WatchListView() {
       setDebugLines([...debugLog]);
     }
 
-    function scrollToTarget(behavior: ScrollBehavior, label: string, adjust = 0) {
+    function scrollToTarget(behavior: ScrollBehavior, label: string) {
       if (cancelled) return;
       // Land on Watch Next by default; if there's nothing there, the next-best
       // "what should I do now" section, in the same top-to-bottom order they render.
@@ -140,36 +140,32 @@ export function WatchListView() {
             : sections.notStarted.length > 0
               ? notStartedRef.current
               : null;
-      if (target) {
-        const headerHeight = document.getElementById("tabs-header")?.offsetHeight ?? 0;
+      // TabsLayout's own scroll container, not window/document - see its
+      // comment for why: scrolling a nested overflow container never
+      // triggers or depends on iOS Chrome's address-bar chrome animation,
+      // sidestepping the whole class of bug window.scrollTo kept running
+      // into (confirmed via real-device debug data that the old window
+      // scrollY math was already landing correctly - the chrome's own
+      // animation lag was the actual problem, not our target math).
+      const container = document.getElementById("tab-scroll-container");
+      if (target && container) {
         // The target's own top has zero margin (SectionLabel only ever has
         // bottom spacing - see its comment), so without this the label lands
         // flush against the tab controls with no gap, unlike every other gap in
         // the list. GAP_PX matches ShowCard/SectionLabel's mb-2/pb-2 rhythm.
         const GAP_PX = 8;
-        // getBoundingClientRect + scrollY, not offsetTop: offsetTop is relative
-        // to the nearest positioned ancestor, which the "relative" wrapper
-        // below (for the skeleton overlay) now is - that silently made this
-        // measure distance from the wrapper's own top instead of the page's,
-        // under-scrolling and leaving Watched cards showing above Watch Next.
-        // getBoundingClientRect is always viewport-relative regardless of any
-        // positioned ancestors in between, so this is immune to that class of bug.
+        const containerTop = container.getBoundingClientRect().top;
         const rectTop = target.getBoundingClientRect().top;
-        const targetTop = rectTop + window.scrollY;
-        const scrollTarget = targetTop - headerHeight - GAP_PX + adjust;
+        const scrollTarget = container.scrollTop + (rectTop - containerTop) - GAP_PX;
         logDebug(label, {
-          headerH: headerHeight,
           rectTop: Math.round(rectTop),
-          scrollYBefore: Math.round(window.scrollY),
+          scrollTopBefore: Math.round(container.scrollTop),
           scrollTarget: Math.round(scrollTarget),
-          innerH: window.innerHeight,
-          vvH: Math.round(window.visualViewport?.height ?? -1),
-          fontsReady: typeof document !== "undefined" && "fonts" in document ? String(document.fonts.status) : "n/a",
         });
-        window.scrollTo({ top: scrollTarget, behavior });
+        container.scrollTo({ top: scrollTarget, behavior });
         if (debugEnabled) {
           requestAnimationFrame(() => {
-            logDebug(`${label}-after`, { scrollYAfter: Math.round(window.scrollY) });
+            logDebug(`${label}-after`, { scrollTopAfter: Math.round(container.scrollTop) });
           });
         }
       } else {
@@ -180,75 +176,12 @@ export function WatchListView() {
     function initialScroll() {
       if (cancelled) return;
       const wasInitialMount = isInitialMount.current;
-      if (wasInitialMount) {
-        // iOS Chrome's address-bar chrome only visually collapses in response
-        // to an actual scroll *delta* - even a programmatic one - not a
-        // single teleport straight to the final position. Debug-overlay data
-        // from a real device confirmed window.scrollY lands exactly on
-        // target immediately, yet the chrome still rendered expanded,
-        // cropping the sticky header, until the user's own next touch scroll
-        // (which is a real delta) snapped it closed. Landing a few px short
-        // first, then correcting up to the real target one frame later,
-        // gives WebKit an actual movement to react to instead of one static
-        // jump.
-        scrollToTarget("auto", "initial", -6);
-        requestAnimationFrame(() => scrollToTarget("auto", "initial-settle"));
-      } else {
-        scrollToTarget("smooth", "returnHome");
-      }
+      scrollToTarget(wasInitialMount ? "auto" : "smooth", wasInitialMount ? "initial" : "returnHome");
       isInitialMount.current = false;
       setReady(true);
-
-      // iOS Safari's address bar can still be mid-collapse when the scroll
-      // above runs (it only starts retracting once *some* scroll - including
-      // a programmatic one - has happened), which changes the effective
-      // viewport a moment later and can leave that first scroll short of
-      // where it needs to be, cutting into the sticky header instead of
-      // clearing it, correcting itself only once the user's own next scroll
-      // gesture catches it up. Re-running the same computation each time the
-      // visual viewport actually finishes changing size (not just once)
-      // corrects for that instead of trusting a single scroll computed
-      // against a viewport that was still animating. Only wired up for the
-      // real cold-load case, not a later returnHomeSignal-triggered run
-      // (the address bar has long since settled well after mount by then).
-      const vv = window.visualViewport;
-      if (wasInitialMount && vv) {
-        let corrections = 0;
-        const onResize = () => {
-          corrections += 1;
-          scrollToTarget("auto", `correction-${corrections}`);
-          if (corrections >= 3) vv.removeEventListener("resize", onResize);
-        };
-        vv.addEventListener("resize", onResize);
-        setTimeout(() => vv.removeEventListener("resize", onResize), 1500);
-      }
     }
 
-    logDebug("mount", {
-      scrollY: Math.round(window.scrollY),
-      innerH: window.innerHeight,
-      vvH: Math.round(window.visualViewport?.height ?? -1),
-      dpr: window.devicePixelRatio,
-      scrollRestoration: "scrollRestoration" in window.history ? window.history.scrollRestoration : "n/a",
-    });
-
-    // Waiting for document.fonts.ready before measuring headerHeight matters
-    // on a real network connection: main.tsx self-hosts the header's font so
-    // it's registered synchronously, but the actual woff2 file is still a
-    // real (non-instant) network fetch - measuring offsetHeight before it
-    // arrives gets the fallback font's (shorter) metrics, under-measuring
-    // the header and over-scrolling past it, clipping the sticky header
-    // instead of clearing it. Only matters for the initial mount's cold
-    // load - by the time a later returnHomeSignal-triggered run happens,
-    // fonts have long since loaded, and fonts.ready resolves on the very
-    // next microtask regardless, so this adds no real delay there. The
-    // `ready` flag's skeleton overlay hides the page in the meantime, same
-    // as it always did while this effect hadn't run yet.
-    if (typeof document !== "undefined" && "fonts" in document) {
-      document.fonts.ready.then(initialScroll);
-    } else {
-      initialScroll();
-    }
+    initialScroll();
 
     // Runs once on mount, and again every time store.returnHomeSignal is
     // bumped (TabsChrome's "Watch List" title tap) - deliberately not
@@ -266,7 +199,7 @@ export function WatchListView() {
     pendingScrollAnchor.current = null;
     const anchorAfter = watchNextRef.current?.getBoundingClientRect().top;
     if (anchorAfter === undefined) return;
-    window.scrollBy(0, anchorAfter - anchorBefore);
+    document.getElementById("tab-scroll-container")?.scrollBy(0, anchorAfter - anchorBefore);
   }, [sections]);
 
   function captureScrollAnchor() {
