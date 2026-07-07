@@ -225,9 +225,20 @@ export function WatchListView() {
             <div ref={watchNextRef}>
               <SectionLabel variant="pill">Watch Next</SectionLabel>
             </div>
+            {/* Keyed by show, not episode.id: advanceEpisode/relocateBetweenActiveSections
+                replace this card in place at the same index with a different
+                episode of the same show (the common "mark watched, advance
+                to next queued episode" case) - keying by episode.id would
+                make React unmount/remount this ShowCard on every such swap,
+                the exact "destroy+recreate a node inside a scroll-anchored
+                container" pattern Checkmark.tsx's own pop-animation rewrite
+                already had to avoid for the same reason. This depends on
+                watch-list-reducers.ts's invariant that at most one live card
+                per show ever exists in this section at a time - don't
+                revert to episode.id without re-checking that still holds. */}
             {sections.watchNext.slice(0, visibleWatchNext).map((card, i) => (
               <ShowCard
-                key={card.episode.id}
+                key={card.show.id}
                 card={card}
                 onToggleWatched={() => handleToggle("watchNext", i)}
                 priority={i < PRIORITY_CARD_COUNT}
@@ -244,8 +255,10 @@ export function WatchListView() {
             <div ref={watchLaterRef}>
               <SectionLabel>Haven&rsquo;t watched for a while</SectionLabel>
             </div>
+            {/* Keyed by show, not episode.id - see the identical comment on
+                the Watch Next section above. */}
             {sections.watchLater.slice(0, visibleWatchLater).map((card, i) => (
-              <ShowCard key={card.episode.id} card={card} onToggleWatched={() => handleToggle("watchLater", i)} />
+              <ShowCard key={card.show.id} card={card} onToggleWatched={() => handleToggle("watchLater", i)} />
             ))}
             {sections.watchLater.length > visibleWatchLater && (
               <ShowMoreButton onClick={() => setVisibleWatchLater((n) => n + SECTION_PAGE_SIZE)} />
@@ -258,8 +271,10 @@ export function WatchListView() {
             <div ref={notStartedRef}>
               <SectionLabel>Not Started</SectionLabel>
             </div>
+            {/* Keyed by show, not episode.id - see the identical comment on
+                the Watch Next section above. */}
             {sections.notStarted.slice(0, visibleNotStarted).map((card, i) => (
-              <ShowCard key={card.episode.id} card={card} onToggleWatched={() => handleToggle("notStarted", i)} />
+              <ShowCard key={card.show.id} card={card} onToggleWatched={() => handleToggle("notStarted", i)} />
             ))}
             {sections.notStarted.length > visibleNotStarted && (
               <ShowMoreButton onClick={() => setVisibleNotStarted((n) => n + SECTION_PAGE_SIZE)} />
