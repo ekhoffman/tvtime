@@ -64,11 +64,31 @@ function ShowMoreButton({
   );
 }
 
+// TEMPORARY diagnostic overlay for the mobile Safari scroll-clipping bug -
+// only renders when the page is loaded with ?debug=1, so it never affects
+// normal usage. Remove once that bug is actually fixed; there's no
+// permanent reason for this to exist otherwise.
+function DebugOverlay({ lines }: { lines: string[] }) {
+  return (
+    <div
+      className="fixed inset-x-2 bottom-2 z-50 rounded-lg p-2 font-mono text-[10px] leading-tight text-white"
+      style={{ background: "rgba(0,0,0,0.85)", pointerEvents: "none" }}
+    >
+      {lines.map((line, i) => (
+        <div key={i}>{line}</div>
+      ))}
+    </div>
+  );
+}
+
 export function WatchListView() {
   const store = useWatchListStore();
   const { sections } = store;
   const unairedConfirm = useUnairedConfirm();
   const [rewatchTarget, setRewatchTarget] = useState<number | null>(null);
+  const [debugLines, setDebugLines] = useState<string[] | null>(null);
+  const debugEnabled =
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("debug") === "1";
   // False on both the server-rendered first paint and the client's initial
   // hydration pass - real content (and its since-corrected scroll position)
   // only appears once the mount effect below has actually set that position,
@@ -95,8 +115,16 @@ export function WatchListView() {
 
   useLayoutEffect(() => {
     let cancelled = false;
+    const debugLog: string[] = [];
 
-    function scrollToTarget(behavior: ScrollBehavior) {
+    function logDebug(label: string, extra: Record<string, string | number>) {
+      if (!debugEnabled) return;
+      const parts = Object.entries(extra).map(([k, v]) => `${k}=${v}`);
+      debugLog.push(`[${label}] ${parts.join(" ")}`);
+      setDebugLines([...debugLog]);
+    }
+
+    function scrollToTarget(behavior: ScrollBehavior, label: string) {
       if (cancelled) return;
       // Land on Watch Next by default; if there's nothing there, the next-best
       // "what should I do now" section, in the same top-to-bottom order they render.
@@ -122,15 +150,33 @@ export function WatchListView() {
         // under-scrolling and leaving Watched cards showing above Watch Next.
         // getBoundingClientRect is always viewport-relative regardless of any
         // positioned ancestors in between, so this is immune to that class of bug.
-        const targetTop = target.getBoundingClientRect().top + window.scrollY;
-        window.scrollTo({ top: targetTop - headerHeight - GAP_PX, behavior });
+        const rectTop = target.getBoundingClientRect().top;
+        const targetTop = rectTop + window.scrollY;
+        const scrollTarget = targetTop - headerHeight - GAP_PX;
+        logDebug(label, {
+          headerH: headerHeight,
+          rectTop: Math.round(rectTop),
+          scrollYBefore: Math.round(window.scrollY),
+          scrollTarget: Math.round(scrollTarget),
+          innerH: window.innerHeight,
+          vvH: Math.round(window.visualViewport?.height ?? -1),
+          fontsReady: typeof document !== "undefined" && "fonts" in document ? String(document.fonts.status) : "n/a",
+        });
+        window.scrollTo({ top: scrollTarget, behavior });
+        if (debugEnabled) {
+          requestAnimationFrame(() => {
+            logDebug(`${label}-after`, { scrollYAfter: Math.round(window.scrollY) });
+          });
+        }
+      } else {
+        logDebug(label, { target: "none-found" });
       }
     }
 
     function initialScroll() {
       if (cancelled) return;
       const wasInitialMount = isInitialMount.current;
-      scrollToTarget(wasInitialMount ? "auto" : "smooth");
+      scrollToTarget(wasInitialMount ? "auto" : "smooth", wasInitialMount ? "initial" : "returnHome");
       isInitialMount.current = false;
       setReady(true);
 
@@ -151,13 +197,21 @@ export function WatchListView() {
         let corrections = 0;
         const onResize = () => {
           corrections += 1;
-          scrollToTarget("auto");
+          scrollToTarget("auto", `correction-${corrections}`);
           if (corrections >= 3) vv.removeEventListener("resize", onResize);
         };
         vv.addEventListener("resize", onResize);
         setTimeout(() => vv.removeEventListener("resize", onResize), 1500);
       }
     }
+
+    logDebug("mount", {
+      scrollY: Math.round(window.scrollY),
+      innerH: window.innerHeight,
+      vvH: Math.round(window.visualViewport?.height ?? -1),
+      dpr: window.devicePixelRatio,
+      scrollRestoration: "scrollRestoration" in window.history ? window.history.scrollRestoration : "n/a",
+    });
 
     // Waiting for document.fonts.ready before measuring headerHeight matters
     // on a real network connection: main.tsx self-hosts the header's font so
@@ -333,6 +387,7 @@ export function WatchListView() {
         />
         <UnairedEpisodeModal open={unairedConfirm.open} onConfirm={unairedConfirm.confirm} onCancel={unairedConfirm.cancel} />
       </div>
+      {debugEnabled && debugLines && <DebugOverlay lines={debugLines} />}
     </div>
   );
 }
