@@ -24,8 +24,24 @@
       })();
     </script>
   </head>
-  <body class="flex min-h-full flex-col font-sans">
-    <div id="root" class="min-w-0 flex-1"></div>
+  <body class="flex h-full flex-col font-sans">
+    <!-- h-full (not min-h-full) matters: min-height is only a floor, so
+         body was still free to grow taller than the viewport to fit its
+         content - which left nothing in the html/body/#root chain actually
+         capped to the viewport for a nested h-full/overflow-auto scroll
+         container (like TabsLayout's #tab-scroll-container) to measure
+         against. Combined with #root's min-h-0 below (a flex item's default
+         min-height is auto/content-size, which independently lets it grow
+         past flex-1's computed height too), both were needed - either one
+         alone still let #root/body grow to fit content instead of clipping
+         to the viewport. Without both, the symptom is exactly what it
+         looked like: the supposedly-internal scroll container never
+         actually scrolled internally - the whole document scrolled
+         instead, dragging "non-scrolling" siblings like the tab header
+         along with it. overflow: hidden is deliberately NOT added here -
+         other routes (Show Detail, Settings) still rely on real
+         document-level scrolling, which this must not break. -->
+    <div id="root" class="min-h-0 min-w-0 flex-1"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
