@@ -131,12 +131,7 @@ export function SearchView() {
             <SectionLabel>Popular Shows</SectionLabel>
             {popularShowsLoaded
               ? popularShows.map((result) => (
-                  <SearchResultRow
-                    key={result.id}
-                    result={result}
-                    complete={store.isShowComplete(result.id)}
-                    onToggleTracked={() => handleToggleTracked(result)}
-                  />
+                  <SearchResultRow key={result.id} result={result} onToggleTracked={() => handleToggleTracked(result)} />
                 ))
               : Array.from({ length: POPULAR_SKELETON_COUNT }, (_, i) => <SearchResultSkeleton key={i} />)}
           </>
@@ -152,12 +147,7 @@ export function SearchView() {
           </p>
         ) : (
           results.map((result) => (
-            <SearchResultRow
-              key={result.id}
-              result={result}
-              complete={store.isShowComplete(result.id)}
-              onToggleTracked={() => handleToggleTracked(result)}
-            />
+            <SearchResultRow key={result.id} result={result} onToggleTracked={() => handleToggleTracked(result)} />
           ))
         )}
       </div>

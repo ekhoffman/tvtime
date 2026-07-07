@@ -47,5 +47,6 @@ export async function getPopularShows(): Promise<SearchResult[]> {
       network: show.network,
       year: show.year,
       tracked: false,
+      complete: false,
     }));
 }

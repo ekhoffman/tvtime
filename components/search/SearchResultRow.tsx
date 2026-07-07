@@ -9,12 +9,9 @@ import type { SearchResult } from "@/lib/data/types";
 // once tapped.
 export function SearchResultRow({
   result,
-  complete = false,
   onToggleTracked,
 }: {
   result: SearchResult;
-  /** Tracked with nothing left to watch - swaps the label to the past-tense "Watched". */
-  complete?: boolean;
   onToggleTracked: () => void;
 }) {
   return (
@@ -48,7 +45,7 @@ export function SearchResultRow({
               <path d="M5.5 1v9M1 5.5h9" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" />
             </svg>
           )}
-          {result.tracked ? (complete ? "Watched" : "Watching") : "Watch"}
+          {result.tracked ? (result.complete ? "Watched" : "Watching") : "Watch"}
         </Badge>
       </button>
     </div>

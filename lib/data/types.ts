@@ -107,6 +107,12 @@ export type WatchListSections = {
 
 export type SearchResult = ShowSummary & {
   tracked: boolean;
+  /** Tracked with every aired regular episode watched - only meaningful
+   *  alongside tracked: true. Computed server-side (see searchShows) rather
+   *  than from the client's WatchListStore, which only has a partial,
+   *  paginated view of watch history and would miss a show that's complete
+   *  but hasn't been watched recently. */
+  complete: boolean;
 };
 
 /** Full detail for the Episode Bottom Sheet, including adjacency for the dots carousel. */
