@@ -30,6 +30,21 @@ const WATCH_NEXT_PAGE_SIZE = 10;
 // mount effect below), so these are the actual LCP candidates, not whatever
 // happens to render first in DOM order.
 const PRIORITY_CARD_COUNT = 4;
+// Unlike the three sections above, Watched grows by one entry on every
+// single mark-watched action for the lifetime of the session (never
+// replaced in place, always appended - see advanceEpisode) - rendering it
+// unbounded means it never stops pushing Watch Next further down, which is
+// the actual root cause of a scroll-jump-on-mark-watched bug that survived
+// several other fixes this session (a hand-rolled scroll compensation, then
+// native overflow-anchor, then a key-remount bug fix - none of which
+// addressed this growth itself). Capping the rendered slice to the most
+// recent N (nearest Watch Next, since this section is oldest-first) means
+// marking something watched only ever nets a ~0 height change once already
+// at the cap (one card leaves the visible window as one enters), instead of
+// permanent growth - coincidentally the same value as lib/data/watch-list.ts's
+// own WATCHED_PAGE_SIZE (the server fetch page size), but this constant is
+// independent and controls only what's rendered client-side.
+const WATCHED_VISIBLE_PAGE_SIZE = 10;
 
 // Shared "reveal more of this section" control - same primary (accent-filled)
 // styling everywhere, except in the Watched section, where `dimmed` applies
@@ -74,6 +89,7 @@ export function WatchListView() {
   // only appears once the mount effect below has actually set that position,
   // so this first frame never shows the top of Watched before jumping down.
   const [ready, setReady] = useState(false);
+  const [visibleWatched, setVisibleWatched] = useState(WATCHED_VISIBLE_PAGE_SIZE);
   const [visibleWatchNext, setVisibleWatchNext] = useState(WATCH_NEXT_PAGE_SIZE);
   const [visibleWatchLater, setVisibleWatchLater] = useState(SECTION_PAGE_SIZE);
   const [visibleNotStarted, setVisibleNotStarted] = useState(SECTION_PAGE_SIZE);
@@ -205,18 +221,36 @@ export function WatchListView() {
         </div>
       )}
       <div className="px-5 pb-10 pt-3.5" style={{ visibility: ready ? "visible" : "hidden" }}>
-        {sections.hasMoreWatched && (
+        {(sections.hasMoreWatched || sections.watched.length > visibleWatched) && (
           // Older watched episodes live above (scroll up from) what's currently
           // loaded, since this section is oldest-first with the most recent at
           // the bottom - so "load more" belongs at the top, not the bottom.
+          // Shown either when there's more history on the server
+          // (hasMoreWatched) or when there's already-loaded history just
+          // hidden by the visibleWatched cap below - clicking always reveals
+          // more of what's already loaded first, only hitting the network if
+          // genuinely needed (loadMoreWatched has no hasMoreWatched guard of
+          // its own, so calling it unconditionally here would waste a
+          // request once the server truly has nothing more to give).
           <ShowMoreButton
-            onClick={() => store.loadMoreWatched()}
+            onClick={() => {
+              setVisibleWatched((n) => n + WATCHED_VISIBLE_PAGE_SIZE);
+              if (sections.hasMoreWatched) store.loadMoreWatched();
+            }}
             disabled={store.loadingMoreWatched}
             loading={store.loadingMoreWatched}
             dimmed
           />
         )}
-        {sections.watched.map((card, i) => (
+        {/* Sliced to the most recent visibleWatched entries (this section is
+            oldest-first - see WATCHED_VISIBLE_PAGE_SIZE's comment) instead of
+            rendering every loaded entry, so this section's height stays
+            roughly constant instead of growing forever. The `i` passed to
+            handleToggle below is the slice-local index, not sections.watched's
+            real index - safe here specifically because handleToggle's
+            already-watched branch never uses it (it looks up the real index
+            itself via store.findWatchedIndex(card.episode.id)). */}
+        {sections.watched.slice(Math.max(0, sections.watched.length - visibleWatched)).map((card, i) => (
           <ShowCard key={card.episode.id} card={card} onToggleWatched={() => handleToggle("watched", i)} />
         ))}
 
