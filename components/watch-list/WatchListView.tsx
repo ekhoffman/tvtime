@@ -149,13 +149,24 @@ export function WatchListView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.returnHomeSignal]);
 
+  // TEMPORARY diagnostic for a reported scroll-jump bug when marking an
+  // episode watched/unwatched - remove once actually diagnosed.
+  const [debugLine, setDebugLine] = useState<string | null>(null);
+
   useLayoutEffect(() => {
     const anchorBefore = pendingScrollAnchor.current;
     if (anchorBefore === null) return;
     pendingScrollAnchor.current = null;
     const anchorAfter = watchNextRef.current?.getBoundingClientRect().top;
     if (anchorAfter === undefined) return;
-    document.getElementById("tab-scroll-container")?.scrollBy(0, anchorAfter - anchorBefore);
+    const container = document.getElementById("tab-scroll-container");
+    const scrollTopBefore = container?.scrollTop;
+    const delta = anchorAfter - anchorBefore;
+    container?.scrollBy(0, delta);
+    const scrollTopAfter = container?.scrollTop;
+    setDebugLine(
+      `anchorBefore=${Math.round(anchorBefore)} anchorAfter=${Math.round(anchorAfter)} delta=${Math.round(delta)} scrollTop ${Math.round(scrollTopBefore ?? -1)}->${Math.round(scrollTopAfter ?? -1)}`
+    );
   }, [sections]);
 
   function captureScrollAnchor() {
@@ -295,6 +306,14 @@ export function WatchListView() {
         />
         <UnairedEpisodeModal open={unairedConfirm.open} onConfirm={unairedConfirm.confirm} onCancel={unairedConfirm.cancel} />
       </div>
+      {debugLine && (
+        <div
+          className="fixed inset-x-2 bottom-2 z-50 rounded-lg p-2 font-mono text-[10px] leading-tight text-white"
+          style={{ background: "rgba(0,0,0,0.85)", pointerEvents: "none" }}
+        >
+          {debugLine}
+        </div>
+      )}
     </div>
   );
 }
