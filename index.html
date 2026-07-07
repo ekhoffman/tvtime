@@ -42,18 +42,6 @@
          other routes (Show Detail, Settings) still rely on real
          document-level scrolling, which this must not break. -->
     <div id="root" class="min-h-0 min-w-0 flex-1"></div>
-    <!-- 1px spacer, deliberately outside #root's flex-1 sizing: exists
-         solely to give the document a hair of real scrollable overflow.
-         iOS Chrome's address-bar chrome only collapses in response to an
-         actual top-level document scroll - capping body to exactly the
-         viewport (above) removed the document's last bit of scrollable
-         range entirely, so the chrome had nothing to react to and stayed
-         visually expanded (cropping TabsLayout's fixed header) until a
-         user's own scroll gesture happened to bottom/top out
-         #tab-scroll-container and bleed into a real document-level touch
-         scroll. TabsLayout's mount effect uses this 1px to nudge a genuine
-         scrollTo(0, 1) immediately instead of waiting on that coincidence. -->
-    <div style="height: 1px; flex-shrink: 0"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
