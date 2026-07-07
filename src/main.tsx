@@ -30,6 +30,19 @@ if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
   window.history.scrollRestoration = "manual";
 }
 
+// TEMPORARY, for the mobile Safari scroll-clipping bug: persists ?debug=1
+// (or clears it with ?debug=0) to localStorage before anything else runs -
+// has to happen here, not inside WatchListView, since that component only
+// mounts once authenticated, and by then RequireAuth's redirect to /login
+// (a client-side navigate(), which drops query params) has already stripped
+// ?debug=1 off the URL. Remove alongside WatchListView's DebugOverlay once
+// the underlying bug is fixed.
+if (typeof window !== "undefined") {
+  const debugParam = new URLSearchParams(window.location.search).get("debug");
+  if (debugParam === "1") localStorage.setItem("tvtime-debug", "1");
+  if (debugParam === "0") localStorage.removeItem("tvtime-debug");
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
