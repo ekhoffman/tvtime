@@ -15,7 +15,7 @@ export function OverflowMenu({
     <ActionSheet
       open={open}
       onClose={onClose}
-      actions={[{ label: "Remove Show", onClick: onRemove, tone: "destructive" }]}
+      actions={[{ label: "Remove show", onClick: onRemove, tone: "destructive" }]}
     />
   );
 }

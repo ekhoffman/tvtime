@@ -58,7 +58,7 @@ export type WatchListStoreValue = {
   /** Restores a show as a fresh Not Started card at the given resume point. */
   addShowToNotStarted: (show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[]) => void;
   /** Same as addShowToNotStarted, but also immediately marks watchedEpisodeId
-   *  watched, as one atomic state transition - see the "Start Watching"
+   *  watched, as one atomic state transition - see the "Start watching"
    *  branch of useMarkEpisodeWatched, which needs this to avoid a stale-closure
    *  race (a second store call right after addShowToNotStarted wouldn't see
    *  the card it just added, since setSections doesn't apply synchronously).

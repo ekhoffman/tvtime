@@ -67,7 +67,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
   const isEpisodesTab = location.pathname.endsWith("/episodes");
 
   // Derived from the shared store (not local state) so this reflects tracking
-  // changes made from anywhere - e.g. confirming "Start Watching" from the
+  // changes made from anywhere - e.g. confirming "Start watching" from the
   // Episodes tab's checkmark - not just this component's own toggle button.
   const tracked = store.isShowTracked(show.id);
   const [menuOpen, setMenuOpen] = useState(false);

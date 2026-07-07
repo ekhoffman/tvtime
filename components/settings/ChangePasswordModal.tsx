@@ -95,7 +95,7 @@ export function ChangePasswordModal({ open, onClose }: { open: boolean; onClose:
           className="mt-auto rounded-full py-3.5 text-center text-[15px] font-extrabold text-white disabled:opacity-60"
           style={{ background: "var(--color-accent)" }}
         >
-          {pending ? "Saving…" : "Save Password"}
+          {pending ? "Saving…" : "Save password"}
         </button>
       </form>
     </BottomSheet>

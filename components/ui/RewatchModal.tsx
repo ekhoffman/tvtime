@@ -19,7 +19,7 @@ export function RewatchModal({
       onClose={onClose}
       actions={[
         { label: "Rewatched", onClick: onRewatched, tone: "accent" },
-        { label: "Mark Unwatched", onClick: onMarkUnwatched, tone: "primary" },
+        { label: "Mark unwatched", onClick: onMarkUnwatched, tone: "primary" },
       ]}
     />
   );

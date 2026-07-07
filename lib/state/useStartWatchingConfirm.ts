@@ -11,7 +11,7 @@ export function useStartWatchingConfirm() {
 
   // `isTracked` is checked by the caller (not here) since only it knows the
   // show in question. When already tracked, `proceedNormally` runs
-  // immediately - it's also what "Just Mark Episode Watched" reruns if the
+  // immediately - it's also what "Just mark episode watched" reruns if the
   // show turns out not to be tracked, since that option is exactly the
   // untracked-show behavior the caller already has.
   function guard(isTracked: boolean, proceedNormally: () => void, onStartWatching: () => void) {

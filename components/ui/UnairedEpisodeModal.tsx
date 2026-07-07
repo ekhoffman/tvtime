@@ -20,7 +20,7 @@ export function UnairedEpisodeModal({
       open={open}
       onClose={onCancel}
       message="This doesn't appear to have aired yet. Are you sure?"
-      actions={[{ label: "Yes, Mark Watched", onClick: onConfirm, tone: "accent" }]}
+      actions={[{ label: "Yes, mark watched", onClick: onConfirm, tone: "accent" }]}
     />
   );
 }

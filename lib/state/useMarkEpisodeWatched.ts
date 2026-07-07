@@ -12,7 +12,7 @@ type ResumePoint = { show: ShowSummary; episode: Episode; upcoming: Episode[] };
 // Episodes tab and the Episode Sheet - resolve where the episode lives (a
 // live Watch List card, queued behind one, or neither) → run the unaired-
 // episode confirm around the actual mutation → run the untracked-show
-// "Start Watching" confirm around *that*. The two call sites previously
+// "Start watching" confirm around *that*. The two call sites previously
 // duplicated this near-line-for-line; only what genuinely differs between
 // them is parameterized here.
 export function useMarkEpisodeWatched({
@@ -26,7 +26,7 @@ export function useMarkEpisodeWatched({
   unairedConfirm: ReturnType<typeof useUnairedConfirm>;
   startWatchingConfirm: ReturnType<typeof useStartWatchingConfirm>;
   showId: number;
-  /** Resolves what "Start Watching" should track for this show - sync when
+  /** Resolves what "Start watching" should track for this show - sync when
    *  seasons are already loaded (the Episodes tab has them), async when they
    *  need fetching on demand (the Episode Sheet only has the one episode).
    *  Null means there's nothing to resume (already fully watched, or the
