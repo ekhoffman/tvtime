@@ -96,7 +96,7 @@ export function WatchListView() {
   useLayoutEffect(() => {
     let cancelled = false;
 
-    function scrollToTarget() {
+    function scrollToTarget(behavior: ScrollBehavior) {
       if (cancelled) return;
       // Land on Watch Next by default; if there's nothing there, the next-best
       // "what should I do now" section, in the same top-to-bottom order they render.
@@ -123,10 +123,40 @@ export function WatchListView() {
         // getBoundingClientRect is always viewport-relative regardless of any
         // positioned ancestors in between, so this is immune to that class of bug.
         const targetTop = target.getBoundingClientRect().top + window.scrollY;
-        window.scrollTo({ top: targetTop - headerHeight - GAP_PX, behavior: isInitialMount.current ? "auto" : "smooth" });
+        window.scrollTo({ top: targetTop - headerHeight - GAP_PX, behavior });
       }
+    }
+
+    function initialScroll() {
+      if (cancelled) return;
+      const wasInitialMount = isInitialMount.current;
+      scrollToTarget(wasInitialMount ? "auto" : "smooth");
       isInitialMount.current = false;
       setReady(true);
+
+      // iOS Safari's address bar can still be mid-collapse when the scroll
+      // above runs (it only starts retracting once *some* scroll - including
+      // a programmatic one - has happened), which changes the effective
+      // viewport a moment later and can leave that first scroll short of
+      // where it needs to be, cutting into the sticky header instead of
+      // clearing it, correcting itself only once the user's own next scroll
+      // gesture catches it up. Re-running the same computation each time the
+      // visual viewport actually finishes changing size (not just once)
+      // corrects for that instead of trusting a single scroll computed
+      // against a viewport that was still animating. Only wired up for the
+      // real cold-load case, not a later returnHomeSignal-triggered run
+      // (the address bar has long since settled well after mount by then).
+      const vv = window.visualViewport;
+      if (wasInitialMount && vv) {
+        let corrections = 0;
+        const onResize = () => {
+          corrections += 1;
+          scrollToTarget("auto");
+          if (corrections >= 3) vv.removeEventListener("resize", onResize);
+        };
+        vv.addEventListener("resize", onResize);
+        setTimeout(() => vv.removeEventListener("resize", onResize), 1500);
+      }
     }
 
     // Waiting for document.fonts.ready before measuring headerHeight matters
@@ -142,9 +172,9 @@ export function WatchListView() {
     // `ready` flag's skeleton overlay hides the page in the meantime, same
     // as it always did while this effect hadn't run yet.
     if (typeof document !== "undefined" && "fonts" in document) {
-      document.fonts.ready.then(scrollToTarget);
+      document.fonts.ready.then(initialScroll);
     } else {
-      scrollToTarget();
+      initialScroll();
     }
 
     // Runs once on mount, and again every time store.returnHomeSignal is
