@@ -87,8 +87,19 @@ export function WatchListView() {
   const unairedConfirm = useUnairedConfirm();
   const [rewatchTarget, setRewatchTarget] = useState<number | null>(null);
   const [debugLines, setDebugLines] = useState<string[] | null>(null);
-  const debugEnabled =
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("debug") === "1";
+  // localStorage, not just the ?debug=1 query param directly - RequireAuth's
+  // redirect to /login (and back) is a client-side navigate(), which drops
+  // query params. Reading/writing localStorage here means ?debug=1 "sticks"
+  // across that redirect: load the URL with it once, log in, and the flag
+  // survives into the post-login mount this is actually trying to capture -
+  // which is the whole point, since that's a client-side-navigation mount,
+  // not a real page load, and turns out to behave differently.
+  if (typeof window !== "undefined") {
+    const debugParam = new URLSearchParams(window.location.search).get("debug");
+    if (debugParam === "1") localStorage.setItem("tvtime-debug", "1");
+    if (debugParam === "0") localStorage.removeItem("tvtime-debug");
+  }
+  const debugEnabled = typeof window !== "undefined" && localStorage.getItem("tvtime-debug") === "1";
   // False on both the server-rendered first paint and the client's initial
   // hydration pass - real content (and its since-corrected scroll position)
   // only appears once the mount effect below has actually set that position,
