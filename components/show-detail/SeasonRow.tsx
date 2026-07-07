@@ -16,8 +16,11 @@ export function SeasonRow({
 }) {
   // Completion (checkmark fill/tap) still checks against every episode TVMaze
   // has logged, aired or not - an actively-airing season isn't "done" just
-  // because you're caught up on what's aired so far.
-  const full = season.watchedCount >= season.episodeCount;
+  // because you're caught up on what's aired so far. episodeCount > 0 guard:
+  // without it, a season with no episode data yet (0/0) trivially satisfies
+  // >=, rendering as already complete - getSeasons filters these out
+  // already, but this stays defensive rather than relying solely on that.
+  const full = season.episodeCount > 0 && season.watchedCount >= season.episodeCount;
   // The bar/ratio display, though, only counts unaired episodes once
   // they're actually watched - see Season.progressTotal. Guarded against
   // 0/0 (a season announced but nothing in it has aired yet).

@@ -70,7 +70,10 @@ export function EpisodesView({ show, initialSeasons }: { show: Show; initialSeas
 
   function handleSeasonCheckmark(seasonIndex: number) {
     const resolved = resolvedSeasons[seasonIndex];
-    if (resolved.watchedCount >= resolved.episodeCount) {
+    // episodeCount > 0 guard: see SeasonRow's identical guard - without it a
+    // 0/0 season (no episode data yet) trivially reads as "already full,"
+    // routing the tap to the Rewatch modal instead of marking anything.
+    if (resolved.episodeCount > 0 && resolved.watchedCount >= resolved.episodeCount) {
       setRewatchTarget({ seasonIndex });
       return;
     }

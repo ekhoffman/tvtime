@@ -328,26 +328,37 @@ export async function getSeasons(showId: number, userId: string): Promise<Season
 
   const highestSeasonNumber = Math.max(0, ...(seasonRows ?? []).map((s) => s.number));
 
-  const unexpandedSeasons = (seasonRows ?? []).map((s) => {
-    // Specials keep whatever real season TVMaze happened to log them under,
-    // but they're excluded here and collected into their own group below -
-    // matching TV Time's "own collapsed section" behavior, not mixed in.
-    const episodes = (episodeRows ?? []).filter((e) => e.season_id === s.id && e.type === "regular").map(toEpisode);
-    return {
-      id: s.id,
-      showId: s.show_id,
-      number: s.number,
-      episodeCount: s.episode_count,
-      watchedCount: episodes.filter((e) => e.watched).length,
-      // Unaired episodes don't count toward the progress bar's denominator
-      // unless someone's actually confirmed watching one anyway (the Unaired
-      // Episode modal) - otherwise a currently-airing season would be stuck
-      // showing e.g. 3/22 all season.
-      progressTotal: episodes.filter((e) => hasAired(e.airdate) || e.watched).length,
-      isSpecials: false,
-      episodes,
-    };
-  });
+  const unexpandedSeasons = (seasonRows ?? [])
+    .map((s) => {
+      // Specials keep whatever real season TVMaze happened to log them under,
+      // but they're excluded here and collected into their own group below -
+      // matching TV Time's "own collapsed section" behavior, not mixed in.
+      const episodes = (episodeRows ?? []).filter((e) => e.season_id === s.id && e.type === "regular").map(toEpisode);
+      return {
+        id: s.id,
+        showId: s.show_id,
+        number: s.number,
+        episodeCount: s.episode_count,
+        watchedCount: episodes.filter((e) => e.watched).length,
+        // Unaired episodes don't count toward the progress bar's denominator
+        // unless someone's actually confirmed watching one anyway (the Unaired
+        // Episode modal) - otherwise a currently-airing season would be stuck
+        // showing e.g. 3/22 all season.
+        progressTotal: episodes.filter((e) => hasAired(e.airdate) || e.watched).length,
+        isSpecials: false,
+        episodes,
+      };
+    })
+    // TVMaze lists a season as soon as it's announced/confirmed, often well
+    // before it has any episode data - e.g. Silo's fourth season, which
+    // exists as a season row with a premiere date but zero episodes.
+    // Showing that season would have nothing to actually display, and its
+    // 0/0 watched-vs-total also trivially satisfies >= checks elsewhere
+    // (see SeasonRow/EpisodesView/ShowHeader's "full" comparisons), making
+    // it render as already complete - excluding it here is the single choke
+    // point every consumer of getSeasons shares, rather than needing each of
+    // them to separately special-case an empty season.
+    .filter((s) => s.episodeCount > 0);
 
   // Default-expand only the first season (in air order) with something left
   // to watch - specials don't count toward this, they always start

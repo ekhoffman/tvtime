@@ -27,7 +27,10 @@ export const COLLAPSED_HEADER_CLEARANCE_PX = 160;
 function isShowFullyWatched(seasons: Season[], store: ReturnType<typeof useWatchListStore>): boolean {
   return seasons.every((season) => {
     const resolved = resolveSeason(season, store);
-    return resolved.watchedCount >= resolved.episodeCount;
+    // episodeCount > 0 guard: see SeasonRow's identical guard - without it a
+    // 0/0 season (no episode data yet) trivially satisfies every() for the
+    // whole show, same trap as the per-season check this mirrors.
+    return resolved.episodeCount > 0 && resolved.watchedCount >= resolved.episodeCount;
   });
 }
 
