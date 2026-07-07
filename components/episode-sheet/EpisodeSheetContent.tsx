@@ -126,17 +126,21 @@ export function EpisodeSheetContent({
             </CircleIconButton>
           </Link>
         )}
-        {/* Anchored to the same bottom-4 line as the show-info block below,
-            not top/mid-anchored - flanking it on the sides rather than
-            sitting above it. The text block's own inset is pulled in from
-            5 to 16 so its lines (which start flush left otherwise) don't
-            render underneath these buttons. */}
+        {/* Full page only (backHref set): anchored to the same bottom-4 line
+            as the show-info block below, flanking it on the sides - that
+            layout has its own back button up top (see below), so the
+            corners are taken. The modal has no back button, so its arrows
+            stay in the top corners like they always did - this positioning
+            must not be shared between the two presentations (it was
+            briefly, by accident, when this was still one unconditional
+            className - the modal doesn't have the same clearance problem
+            the full page needed this to solve). */}
         {prevId && (
           <button
             type="button"
             aria-label="Previous episode"
             onClick={() => navigateToEpisode(prevId)}
-            className="absolute left-3 bottom-4"
+            className={backHref ? "absolute left-3 bottom-4" : "absolute left-3 top-4"}
           >
             <CircleIconButton size={34}>
               <svg width="9" height="15" viewBox="0 0 9 15">
@@ -150,7 +154,7 @@ export function EpisodeSheetContent({
             type="button"
             aria-label="Next episode"
             onClick={() => navigateToEpisode(nextId)}
-            className="absolute right-3 bottom-4"
+            className={backHref ? "absolute right-3 bottom-4" : "absolute right-3 top-4"}
           >
             <CircleIconButton size={34}>
               <svg width="9" height="15" viewBox="0 0 9 15">
@@ -159,7 +163,11 @@ export function EpisodeSheetContent({
             </CircleIconButton>
           </button>
         )}
-        <div className="absolute inset-x-16 bottom-4 flex flex-col gap-2">
+        {/* inset-x-16 (not the usual inset-x-5) only matters for the full
+            page, whose arrows sit right where this text would otherwise
+            start - the modal's arrows are up in the top corners now, out of
+            this text's way, so it doesn't need the extra clearance. */}
+        <div className={`absolute bottom-4 flex flex-col gap-2 ${backHref ? "inset-x-16" : "inset-x-5"}`}>
           <ShowBadge
             showId={episode.showId}
             name={episode.showName}

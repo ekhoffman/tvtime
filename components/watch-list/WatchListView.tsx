@@ -94,44 +94,66 @@ export function WatchListView() {
   const isInitialMount = useRef(true);
 
   useLayoutEffect(() => {
-    // Land on Watch Next by default; if there's nothing there, the next-best
-    // "what should I do now" section, in the same top-to-bottom order they render.
-    const target =
-      sections.watchNext.length > 0
-        ? watchNextRef.current
-        : sections.watchLater.length > 0
-          ? watchLaterRef.current
-          : sections.notStarted.length > 0
-            ? notStartedRef.current
-            : null;
-    if (target) {
-      const headerHeight = document.getElementById("tabs-header")?.offsetHeight ?? 0;
-      // The target's own top has zero margin (SectionLabel only ever has
-      // bottom spacing - see its comment), so without this the label lands
-      // flush against the tab controls with no gap, unlike every other gap in
-      // the list. GAP_PX matches ShowCard/SectionLabel's mb-2/pb-2 rhythm.
-      const GAP_PX = 8;
-      // getBoundingClientRect + scrollY, not offsetTop: offsetTop is relative
-      // to the nearest positioned ancestor, which the "relative" wrapper
-      // below (for the skeleton overlay) now is - that silently made this
-      // measure distance from the wrapper's own top instead of the page's,
-      // under-scrolling and leaving Watched cards showing above Watch Next.
-      // getBoundingClientRect is always viewport-relative regardless of any
-      // positioned ancestors in between, so this is immune to that class of bug.
-      const targetTop = target.getBoundingClientRect().top + window.scrollY;
-      window.scrollTo({ top: targetTop - headerHeight - GAP_PX, behavior: isInitialMount.current ? "auto" : "smooth" });
+    let cancelled = false;
+
+    function scrollToTarget() {
+      if (cancelled) return;
+      // Land on Watch Next by default; if there's nothing there, the next-best
+      // "what should I do now" section, in the same top-to-bottom order they render.
+      const target =
+        sections.watchNext.length > 0
+          ? watchNextRef.current
+          : sections.watchLater.length > 0
+            ? watchLaterRef.current
+            : sections.notStarted.length > 0
+              ? notStartedRef.current
+              : null;
+      if (target) {
+        const headerHeight = document.getElementById("tabs-header")?.offsetHeight ?? 0;
+        // The target's own top has zero margin (SectionLabel only ever has
+        // bottom spacing - see its comment), so without this the label lands
+        // flush against the tab controls with no gap, unlike every other gap in
+        // the list. GAP_PX matches ShowCard/SectionLabel's mb-2/pb-2 rhythm.
+        const GAP_PX = 8;
+        // getBoundingClientRect + scrollY, not offsetTop: offsetTop is relative
+        // to the nearest positioned ancestor, which the "relative" wrapper
+        // below (for the skeleton overlay) now is - that silently made this
+        // measure distance from the wrapper's own top instead of the page's,
+        // under-scrolling and leaving Watched cards showing above Watch Next.
+        // getBoundingClientRect is always viewport-relative regardless of any
+        // positioned ancestors in between, so this is immune to that class of bug.
+        const targetTop = target.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo({ top: targetTop - headerHeight - GAP_PX, behavior: isInitialMount.current ? "auto" : "smooth" });
+      }
+      isInitialMount.current = false;
+      setReady(true);
     }
-    isInitialMount.current = false;
-    // Deliberately synchronous, not deferred to a follow-up effect: this has
-    // to land before the browser's first paint, which is exactly what
-    // useLayoutEffect guarantees for a same-tick setState - see the ready
-    // flag's own comment above and its use in the render below.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setReady(true);
+
+    // Waiting for document.fonts.ready before measuring headerHeight matters
+    // on a real network connection: main.tsx self-hosts the header's font so
+    // it's registered synchronously, but the actual woff2 file is still a
+    // real (non-instant) network fetch - measuring offsetHeight before it
+    // arrives gets the fallback font's (shorter) metrics, under-measuring
+    // the header and over-scrolling past it, clipping the sticky header
+    // instead of clearing it. Only matters for the initial mount's cold
+    // load - by the time a later returnHomeSignal-triggered run happens,
+    // fonts have long since loaded, and fonts.ready resolves on the very
+    // next microtask regardless, so this adds no real delay there. The
+    // `ready` flag's skeleton overlay hides the page in the meantime, same
+    // as it always did while this effect hadn't run yet.
+    if (typeof document !== "undefined" && "fonts" in document) {
+      document.fonts.ready.then(scrollToTarget);
+    } else {
+      scrollToTarget();
+    }
+
     // Runs once on mount, and again every time store.returnHomeSignal is
     // bumped (TabsChrome's "Watch List" title tap) - deliberately not
     // depending on `sections` itself, so marking something watched elsewhere
     // doesn't also yank the scroll position back to Watch Next.
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.returnHomeSignal]);
 
