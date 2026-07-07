@@ -17,7 +17,20 @@ export function TabsChrome() {
     // sibling above it now, not a sticky/stacked overlay - no z-index needed
     // to stay above ShowCard's content since it never shares a stacking
     // context with the scrolled list at all anymore.
-    <div className="shrink-0 px-5 pt-6" style={{ background: "var(--color-bg)" }}>
+    //
+    // pt-20 (not pt-6) is a deliberate permanent buffer, not a design
+    // choice: right after login (client-side auth transition, never a real
+    // page load), iOS Chrome's address-bar chrome briefly renders expanded
+    // over the top of the page before collapsing, and debug-overlay data
+    // confirmed that collapse only ever happens in response to a genuine
+    // touch-driven scroll - never anything scriptable, across every
+    // approach tried (document scroll, nested-container scroll, a scripted
+    // nudge). Since that first-touch collapse can't be forced, this instead
+    // makes it harmless: extra blank space above the title reserves enough
+    // room that the toolbar can only ever cover blank background, never the
+    // actual title/icon content beneath it - a permanent small gap here
+    // beats an intermittent cropped header there.
+    <div className="shrink-0 px-5 pt-20" style={{ background: "var(--color-bg)" }}>
       <div className="flex items-center justify-between">
         <h1 className="text-3xl font-black" style={{ color: "var(--color-text-primary)" }}>
           {active === "watch-list" ? (
