@@ -64,35 +64,11 @@ function ShowMoreButton({
   );
 }
 
-// TEMPORARY diagnostic overlay for the mobile Safari scroll-clipping bug -
-// only renders when the page is loaded with ?debug=1, so it never affects
-// normal usage. Remove once that bug is actually fixed; there's no
-// permanent reason for this to exist otherwise.
-function DebugOverlay({ lines }: { lines: string[] }) {
-  return (
-    <div
-      className="fixed inset-x-2 bottom-2 z-50 rounded-lg p-2 font-mono text-[10px] leading-tight text-white"
-      style={{ background: "rgba(0,0,0,0.85)", pointerEvents: "none" }}
-    >
-      {lines.map((line, i) => (
-        <div key={i}>{line}</div>
-      ))}
-    </div>
-  );
-}
-
 export function WatchListView() {
   const store = useWatchListStore();
   const { sections } = store;
   const unairedConfirm = useUnairedConfirm();
   const [rewatchTarget, setRewatchTarget] = useState<number | null>(null);
-  const [debugLines, setDebugLines] = useState<string[] | null>(null);
-  // The actual ?debug=1 -> localStorage sync happens in main.tsx, as early
-  // as possible - this component only mounts once authenticated, and by
-  // then RequireAuth's redirect to /login (a client-side navigate(), which
-  // drops query params) has already happened, long after any code here
-  // could have read ?debug=1 off the URL.
-  const debugEnabled = typeof window !== "undefined" && localStorage.getItem("tvtime-debug") === "1";
   // False on both the server-rendered first paint and the client's initial
   // hydration pass - real content (and its since-corrected scroll position)
   // only appears once the mount effect below has actually set that position,
@@ -119,16 +95,8 @@ export function WatchListView() {
 
   useLayoutEffect(() => {
     let cancelled = false;
-    const debugLog: string[] = [];
 
-    function logDebug(label: string, extra: Record<string, string | number>) {
-      if (!debugEnabled) return;
-      const parts = Object.entries(extra).map(([k, v]) => `${k}=${v}`);
-      debugLog.push(`[${label}] ${parts.join(" ")}`);
-      setDebugLines([...debugLog]);
-    }
-
-    function scrollToTarget(behavior: ScrollBehavior, label: string) {
+    function scrollToTarget(behavior: ScrollBehavior) {
       if (cancelled) return;
       // Land on Watch Next by default; if there's nothing there, the next-best
       // "what should I do now" section, in the same top-to-bottom order they render.
@@ -157,26 +125,14 @@ export function WatchListView() {
         const containerTop = container.getBoundingClientRect().top;
         const rectTop = target.getBoundingClientRect().top;
         const scrollTarget = container.scrollTop + (rectTop - containerTop) - GAP_PX;
-        logDebug(label, {
-          rectTop: Math.round(rectTop),
-          scrollTopBefore: Math.round(container.scrollTop),
-          scrollTarget: Math.round(scrollTarget),
-        });
         container.scrollTo({ top: scrollTarget, behavior });
-        if (debugEnabled) {
-          requestAnimationFrame(() => {
-            logDebug(`${label}-after`, { scrollTopAfter: Math.round(container.scrollTop) });
-          });
-        }
-      } else {
-        logDebug(label, { target: "none-found" });
       }
     }
 
     function initialScroll() {
       if (cancelled) return;
       const wasInitialMount = isInitialMount.current;
-      scrollToTarget(wasInitialMount ? "auto" : "smooth", wasInitialMount ? "initial" : "returnHome");
+      scrollToTarget(wasInitialMount ? "auto" : "smooth");
       isInitialMount.current = false;
       setReady(true);
     }
@@ -339,7 +295,6 @@ export function WatchListView() {
         />
         <UnairedEpisodeModal open={unairedConfirm.open} onConfirm={unairedConfirm.confirm} onCancel={unairedConfirm.cancel} />
       </div>
-      {debugEnabled && debugLines && <DebugOverlay lines={debugLines} />}
     </div>
   );
 }
