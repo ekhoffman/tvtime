@@ -187,6 +187,12 @@ export function WatchListView() {
     setRewatchTarget(null);
   }
 
+  // Real index into sections.watched of the first entry the visibleWatched
+  // slice below actually shows - handleToggle reads sections[section][index]
+  // directly against the full array, so any slice-local index handed to it
+  // for "watched" must be offset back by this amount first.
+  const watchedStartIndex = Math.max(0, sections.watched.length - visibleWatched);
+
   const isEmpty =
     sections.watched.length === 0 &&
     sections.watchNext.length === 0 &&
@@ -245,13 +251,20 @@ export function WatchListView() {
         {/* Sliced to the most recent visibleWatched entries (this section is
             oldest-first - see WATCHED_VISIBLE_PAGE_SIZE's comment) instead of
             rendering every loaded entry, so this section's height stays
-            roughly constant instead of growing forever. The `i` passed to
-            handleToggle below is the slice-local index, not sections.watched's
-            real index - safe here specifically because handleToggle's
-            already-watched branch never uses it (it looks up the real index
-            itself via store.findWatchedIndex(card.episode.id)). */}
-        {sections.watched.slice(Math.max(0, sections.watched.length - visibleWatched)).map((card, i) => (
-          <ShowCard key={card.episode.id} card={card} onToggleWatched={() => handleToggle("watched", i)} />
+            roughly constant instead of growing forever. watchedStartIndex
+            (computed above) converts the slice-local `i` back to
+            sections.watched's real index before handing it to handleToggle,
+            which reads sections[section][index] directly against the FULL
+            array - an unconverted slice-local index silently operated on a
+            totally different (much older) entry than whatever card was
+            actually tapped, corrupting watch history instead of unwatching
+            the intended episode. */}
+        {sections.watched.slice(watchedStartIndex).map((card, i) => (
+          <ShowCard
+            key={card.episode.id}
+            card={card}
+            onToggleWatched={() => handleToggle("watched", watchedStartIndex + i)}
+          />
         ))}
 
         {sections.watchNext.length > 0 && (
