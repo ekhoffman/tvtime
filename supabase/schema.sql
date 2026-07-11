@@ -182,3 +182,54 @@ alter table shows add column if not exists air_time text;
 -- when a show row is ever deleted, even though normal query patterns filter
 -- tracked_shows by user_id, not show_id).
 create index if not exists tracked_shows_show_id_idx on tracked_shows(show_id);
+
+-- ── Migration: nightly show refresh (pg_cron + pg_net + Edge Function) ─────
+-- Run this once in the SQL Editor (also requires deploying the
+-- supabase/functions/refresh-shows Edge Function — see that file for the
+-- job's own logic/scope notes). Schedules a rolling TVMaze refresh so new
+-- episodes/season info surface for tracked shows without a user needing to
+-- open the show first (PRD §4/§9.7). Runs every 5 minutes, each invocation
+-- processing one small oldest-refreshed-first batch — not once nightly
+-- processing everything in one call — because Supabase's free-plan Edge
+-- Functions have a hard 150s wall-clock limit per invocation, confirmed by
+-- hand to fail (WORKER_RESOURCE_LIMIT) once there were enough tracked shows
+-- (689, in production) to need more than one batch.
+--
+-- The project URL and anon key used to authenticate the cron job's HTTP call
+-- to the function are stored in Vault per Supabase's documented pattern
+-- (docs/guides/functions/schedule-functions) rather than inlined in
+-- cron.job's command text. The anon key isn't actually a secret — it already
+-- ships in the frontend bundle — Vault here is just to avoid duplicating
+-- project config inline.
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+
+select vault.create_secret('https://hrxeqwpsyicvbnvswmxr.supabase.co', 'project_url');
+select vault.create_secret('<anon key — see Settings > API in the Supabase dashboard>', 'anon_key');
+
+select cron.schedule(
+  'nightly-show-refresh',
+  '*/5 * * * *',
+  $$
+  select net.http_post(
+      url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/refresh-shows',
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'anon_key')
+      ),
+      body := '{}'::jsonb,
+      timeout_milliseconds := 120000
+  ) as request_id;
+  $$
+);
+
+-- ── Migration: backfill the missing show air_time column ───────────────────
+-- The "Migration: show air time" block above (`alter table shows add column
+-- if not exists air_time text;`) was written but never actually run against
+-- production — discovered while testing the refresh job above, when every
+-- refresh attempt failed with "Could not find the 'air_time' column of
+-- 'shows' in the schema cache". This means the client's own
+-- ensureShowCachedUncached upsert (lib/data/shows.ts) had been silently
+-- failing the same way for any show whose 7-day cache TTL had expired.
+-- Re-running that block (idempotent, `if not exists`) is the actual fix;
+-- this entry just documents that it's now confirmed applied.
