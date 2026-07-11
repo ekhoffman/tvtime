@@ -139,6 +139,14 @@ Deno.serve(async () => {
     .select("show_id")
     .is("removed_at", null);
   if (trackedError) {
+    await supabase.from("refresh_job_runs").insert({
+      tracked_shows: 0,
+      eligible: 0,
+      batched: 0,
+      refreshed: 0,
+      failed: 0,
+      fatal_error: trackedError.message,
+    });
     return new Response(JSON.stringify({ error: trackedError.message }), {
       status: 500,
       headers: { "Content-Type": "application/json" },
@@ -155,6 +163,14 @@ Deno.serve(async () => {
         .order("tvmaze_updated_at", { ascending: true }) // stalest first
     : { data: [], error: null };
   if (showsError) {
+    await supabase.from("refresh_job_runs").insert({
+      tracked_shows: showIds.length,
+      eligible: 0,
+      batched: 0,
+      refreshed: 0,
+      failed: 0,
+      fatal_error: showsError.message,
+    });
     return new Response(JSON.stringify({ error: showsError.message }), {
       status: 500,
       headers: { "Content-Type": "application/json" },
@@ -199,6 +215,15 @@ Deno.serve(async () => {
     errors,
   };
   console.log("[refresh-shows]", JSON.stringify(summary));
+
+  await supabase.from("refresh_job_runs").insert({
+    tracked_shows: showIds.length,
+    eligible: eligible.length,
+    batched: batch.length,
+    refreshed,
+    failed,
+    errors,
+  });
 
   return new Response(JSON.stringify(summary), { headers: { "Content-Type": "application/json" } });
 });

@@ -223,6 +223,52 @@ select cron.schedule(
   $$
 );
 
+-- ── Migration: refresh job run log + daily health email ────────────────────
+-- Logs every refresh-shows invocation so the job's success/failure rate is
+-- visible in Postgres, not just ephemeral Edge Function console logs (which
+-- Supabase only retains briefly). A second Edge Function,
+-- refresh-shows-report, reads the last 24h of rows once a day and emails a
+-- summary via Resend — see that function for the report logic. This is
+-- meant to be temporary scaffolding while confidence is being built that the
+-- */5 * * * * refresh job runs reliably; can be torn down later without
+-- affecting the refresh job itself.
+create table refresh_job_runs (
+  id bigserial primary key,
+  ran_at timestamptz not null default now(),
+  tracked_shows int not null,
+  eligible int not null,
+  batched int not null,
+  refreshed int not null,
+  failed int not null,
+  errors jsonb not null default '{}',
+  fatal_error text -- set instead of the above when the run failed before batching (e.g. DB query error)
+);
+create index refresh_job_runs_ran_at_idx on refresh_job_runs(ran_at);
+
+-- No RLS needed: this table holds no user data and is only ever touched by
+-- Edge Functions using the service_role key, which bypasses RLS.
+
+-- refresh-shows-report also needs a RESEND_API_KEY Edge Function secret
+-- (`supabase secrets set RESEND_API_KEY=...` or Dashboard > Edge Functions >
+-- Secrets) — set as a function secret rather than a Vault entry like the
+-- ones above because it's read via Deno.env.get, not a SQL query.
+
+select cron.schedule(
+  'daily-refresh-job-report',
+  '0 13 * * *', -- ~6am Pacific (13:00 UTC; shifts an hour with DST) — adjust if you want a different local hour
+  $$
+  select net.http_post(
+      url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/refresh-shows-report',
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'anon_key')
+      ),
+      body := '{}'::jsonb,
+      timeout_milliseconds := 30000
+  ) as request_id;
+  $$
+);
+
 -- ── Migration: backfill the missing show air_time column ───────────────────
 -- The "Migration: show air time" block above (`alter table shows add column
 -- if not exists air_time text;`) was written but never actually run against
