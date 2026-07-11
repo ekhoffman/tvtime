@@ -3,6 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#6a4fd1" />
+    <!-- Standalone display (no Safari chrome) plus the icon/title above are
+         what make "Add to Home Screen" install an app shortcut instead of a
+         bare bookmark - a prerequisite for the precaching service worker
+         (see vite.config.ts) to actually matter on a home-screen launch. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="TV Time" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <!-- maximum-scale=1, user-scalable=no: on the client-side post-login
          mount (never a real page load), the page was loading zoomed in
          slightly past initial-scale=1 - letting the edges briefly pan left/

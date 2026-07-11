@@ -31,8 +31,8 @@ function AppRoutes() {
 
   // /login is deliberately kept outside AppProviders: it never has a
   // backgroundLocation to worry about, and it shouldn't have to wait on
-  // AppProviders' getUser()/getWatchListSections() fetch (harmless but
-  // pointless while signed out) before rendering.
+  // AppProviders' getWatchListSections() fetch (harmless but pointless
+  // while signed out) before rendering.
   if (effectiveLocation.pathname === "/login") {
     return (
       <RequireAuth>

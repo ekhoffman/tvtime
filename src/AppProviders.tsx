@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { UserProvider } from "@/lib/state/UserProvider";
 import { WatchListStoreProvider } from "@/lib/state/WatchListStore";
-import { getUser } from "@/lib/data/user";
+import { useAuthSession } from "@/lib/state/AuthSessionContext";
 import { getWatchListSections } from "@/lib/data/watch-list";
 import type { UserProfile } from "@/lib/data/types";
 import type { WatchListSections } from "@/lib/data/types";
+import { LoadingScreen } from "@/components/layout/LoadingScreen";
 
 // Wraps the authenticated subtree (RequireAuth has already confirmed a
 // session exists by the time this renders) - bootstraps the two providers
@@ -24,7 +25,17 @@ import type { WatchListSections } from "@/lib/data/types";
 // component makes, and worse, meant the modal and the page behind it read
 // from two disconnected stores.
 export function AppProviders({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<UserProfile | null>(null);
+  // Built directly from the Session RequireAuth already fetched, rather than
+  // an independent supabase.auth.getUser() call - unlike getSession(),
+  // getUser() makes a real round trip to Supabase's auth server, and that
+  // was a second, fully-blocking auth request stacked in front of the
+  // watch-list fetch below on every app load. See AuthSessionContext.
+  const session = useAuthSession();
+  const user: UserProfile = {
+    id: session.user.id,
+    email: session.user.email ?? "",
+    pendingEmail: session.user.new_email || undefined,
+  };
   const [sections, setSections] = useState<WatchListSections | null>(null);
 
   useEffect(() => {
@@ -36,23 +47,15 @@ export function AppProviders({ children }: { children: ReactNode }) {
     // independent full runs raced each other's offset-based pagination
     // requests against the same live tables.
     let ignore = false;
-    // Sequenced (not Promise.all) on purpose: getWatchListSections needs the
-    // user's id, and getUser() is one cheap auth-server round trip - cheaper
-    // than having getWatchListSections independently re-verify the session
-    // itself (which it used to do, duplicating this exact call).
-    getUser().then((u) => {
-      if (ignore) return;
-      setUser(u);
-      getWatchListSections(u.id).then((s) => {
-        if (!ignore) setSections(s);
-      });
+    getWatchListSections(user.id).then((s) => {
+      if (!ignore) setSections(s);
     });
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [user.id]);
 
-  if (!user || !sections) return null;
+  if (!sections) return <LoadingScreen />;
 
   return (
     <UserProvider initial={user}>

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { AuthSessionContext } from "@/lib/state/AuthSessionContext";
+import { LoadingScreen } from "@/components/layout/LoadingScreen";
 
 type AuthStatus = "loading" | "authed" | "anon";
 
@@ -29,6 +31,10 @@ function isSessionTooOld(session: Session): boolean {
 // Supabase client already auto-refreshes the access token before expiry.
 export function RequireAuth({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
+  // Kept alongside `status` (rather than derived from it) so AppProviders can
+  // read the already-fetched Session via context instead of independently
+  // calling supabase.auth.getUser() - see AuthSessionContext.
+  const [session, setSession] = useState<Session | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -43,6 +49,7 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
         supabase.auth.signOut();
         return;
       }
+      setSession(session);
       setStatus(session ? "authed" : "anon");
     }
 
@@ -59,11 +66,13 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
   }, [status, location.pathname, navigate]);
 
   // Brief unavoidable window while getSession() resolves - there's no server
-  // to pre-resolve this before first paint the way middleware.ts could.
-  if (status === "loading") return null;
+  // to pre-resolve this before first paint the way middleware.ts could. Shown
+  // as a spinner rather than a blank screen so a slow network read doesn't
+  // look like a hang.
+  if (status === "loading") return <LoadingScreen />;
   // The redirect effect above is about to fire; render nothing in the meantime
   // rather than flashing protected content.
   if (status === "anon" && location.pathname !== "/login") return null;
 
-  return <>{children}</>;
+  return <AuthSessionContext.Provider value={session}>{children}</AuthSessionContext.Provider>;
 }
