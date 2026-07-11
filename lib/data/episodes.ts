@@ -1,6 +1,37 @@
 import type { EpisodeDetail } from "@/lib/data/types";
 import { createClient } from "@/lib/supabase/client";
 
+// Module-level, session-lifetime cache keyed by user+episode - lets the
+// Episode Sheet show a prefetched neighbor instantly (see
+// components/episode-sheet/useEpisodeDetail.ts) instead of blocking on a
+// fresh round trip every time someone swipes. Deliberately not the source of
+// truth: getEpisodeDetail always still hits Supabase and overwrites this, so
+// a cache hit is only ever a placeholder-while-refreshing, never stale
+// watched/tracked state left standing.
+const detailCache = new Map<string, EpisodeDetail>();
+const warmedImageUrls = new Set<string>();
+
+function cacheKey(episodeId: number, userId: string) {
+  return `${userId}:${episodeId}`;
+}
+
+export function getCachedEpisodeDetail(episodeId: number, userId: string): EpisodeDetail | undefined {
+  return detailCache.get(cacheKey(episodeId, userId));
+}
+
+// Fire-and-forget: warms both the data cache above and the browser's own
+// image cache, so that by the time someone actually swipes to a prefetched
+// neighbor, its still photo is already decoded rather than starting its
+// download only on navigation.
+export function prefetchEpisodeDetail(episodeId: number, userId: string): void {
+  getEpisodeDetail(episodeId, userId).then((detail) => {
+    if (detail?.imageUrl && !warmedImageUrls.has(detail.imageUrl)) {
+      warmedImageUrls.add(detail.imageUrl);
+      new Image().src = detail.imageUrl;
+    }
+  });
+}
+
 export async function getEpisodeDetail(episodeId: number, userId: string): Promise<EpisodeDetail | null> {
   const supabase = createClient();
 
@@ -38,7 +69,7 @@ export async function getEpisodeDetail(episodeId: number, userId: string): Promi
   const watched = Boolean(watchedRow);
   const watchCount = watchedRow?.watch_count ?? 0;
 
-  return {
+  const detail: EpisodeDetail = {
     id: episode.id,
     showId: episode.show_id,
     seasonId: episode.season_id,
@@ -55,4 +86,7 @@ export async function getEpisodeDetail(episodeId: number, userId: string): Promi
     episodeIds: (showEpisodes ?? []).map((e) => e.id),
     showTracked: Boolean(tracked),
   };
+
+  detailCache.set(cacheKey(episodeId, userId), detail);
+  return detail;
 }
