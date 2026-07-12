@@ -17,7 +17,7 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-      # Needed even with a plain anthropic_api_key: the action exchanges this
+      # Needed even with claude_code_oauth_token: the action exchanges this
       # OIDC token for the installed Claude GitHub App's installation token,
       # so it can act as claude[bot] instead of the default GITHUB_TOKEN.
       id-token: write
@@ -28,7 +28,11 @@ jobs:
 
       - uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Uses the Pro/Max subscription token (generated locally via
+          # `claude setup-token`) instead of a separate pay-as-you-go
+          # ANTHROPIC_API_KEY, so this doesn't need its own billing setup -
+          # it draws from the same subscription usage as everyday Claude Code.
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           label_trigger: "claude-fix"
           base_branch: "main"
           track_progress: true
