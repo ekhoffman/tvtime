@@ -17,6 +17,10 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
+      # Needed even with a plain anthropic_api_key: the action exchanges this
+      # OIDC token for the installed Claude GitHub App's installation token,
+      # so it can act as claude[bot] instead of the default GITHUB_TOKEN.
+      id-token: write
     steps:
       - uses: actions/checkout@v6
         with:
