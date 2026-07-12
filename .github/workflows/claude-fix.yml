@@ -48,7 +48,3 @@ jobs:
             issue.
           claude_args: |
             --allowedTools "Read,Write,Edit,Grep,Glob,Bash(npm run lint:*),Bash(npx tsc --noEmit:*),Bash(npm run test:*),Bash(git:*)"
-          # TEMPORARY: reveals the real error behind the instant is_error:true
-          # failure - this repo is private so logs aren't public, but revert
-          # this once the underlying cause (likely ANTHROPIC_API_KEY) is fixed.
-          show_full_output: true
