@@ -279,3 +279,29 @@ select cron.schedule(
 -- failing the same way for any show whose 7-day cache TTL had expired.
 -- Re-running that block (idempotent, `if not exists`) is the actual fix;
 -- this entry just documents that it's now confirmed applied.
+
+-- ── Migration: bug report submissions (rate limiting + audit) ──────────────
+-- Backs the in-app bug report form (see tv-tracker-prd-addendum-bug-reporting.md).
+-- The bug-report Edge Function reads this table to enforce a 5-per-hour-per-user
+-- rate limit before creating a GitHub Issue, and writes a row per attempt
+-- (successful or not) as an audit trail — same "log every attempt" habit as
+-- refresh_job_runs above.
+create table bug_report_submissions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  submitted_at timestamptz not null default now(),
+  issue_number int,
+  issue_url text,
+  error text
+);
+create index bug_report_submissions_user_id_submitted_at_idx
+  on bug_report_submissions(user_id, submitted_at);
+
+-- No RLS: only the bug-report Edge Function (service role) reads/writes this
+-- table, same pattern as refresh_job_runs.
+
+-- The bug-report Edge Function also needs these secrets
+-- (`supabase secrets set GITHUB_TOKEN=... GITHUB_REPO_OWNER=... GITHUB_REPO_NAME=...`
+-- or Dashboard > Edge Functions > Secrets): GITHUB_TOKEN (fine-grained PAT,
+-- Issues: Read and write only, scoped to this repo), GITHUB_REPO_OWNER,
+-- GITHUB_REPO_NAME.

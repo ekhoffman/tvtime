@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import { UserProvider } from "@/lib/state/UserProvider";
 import { WatchListStoreProvider } from "@/lib/state/WatchListStore";
 import { useAuthSession } from "@/lib/state/AuthSessionContext";
@@ -7,6 +8,8 @@ import { getWatchListSections } from "@/lib/data/watch-list";
 import type { UserProfile } from "@/lib/data/types";
 import type { WatchListSections } from "@/lib/data/types";
 import { LoadingScreen } from "@/components/layout/LoadingScreen";
+import { recordRouteChange } from "@/lib/bugReport/context";
+import { BugReportLauncher } from "@/components/bugReport/BugReportLauncher";
 
 // Wraps the authenticated subtree (RequireAuth has already confirmed a
 // session exists by the time this renders) - bootstraps the two providers
@@ -38,6 +41,15 @@ export function AppProviders({ children }: { children: ReactNode }) {
   };
   const [sections, setSections] = useState<WatchListSections | null>(null);
 
+  // Feeds the bug report form's "recent navigation" debug context - this is
+  // the one place both sibling <Routes> blocks in AppRoutes (background page
+  // + episode modal) are guaranteed to render underneath, so it sees every
+  // route change regardless of which block caused it.
+  const location = useLocation();
+  useEffect(() => {
+    recordRouteChange(location.pathname);
+  }, [location.pathname]);
+
   useEffect(() => {
     // StrictMode double-invokes effects with no cleanup (deliberately, to
     // surface exactly this class of bug) - without this guard, the entire
@@ -61,6 +73,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
     <UserProvider initial={user}>
       <WatchListStoreProvider initial={sections}>
         {children}
+        <BugReportLauncher />
       </WatchListStoreProvider>
     </UserProvider>
   );

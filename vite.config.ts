@@ -34,4 +34,11 @@ export default defineConfig({
       "@": path.resolve(__dirname, "."),
     },
   },
+  // Cloudflare Pages injects CF_PAGES_COMMIT_SHA as a build-time env var, but
+  // Vite only exposes import.meta.env.VITE_* vars to browser code - this
+  // republishes it under that prefix so the bug-report form can read it as
+  // import.meta.env.VITE_COMMIT_SHA like any other env var.
+  define: {
+    "import.meta.env.VITE_COMMIT_SHA": JSON.stringify(process.env.CF_PAGES_COMMIT_SHA ?? "local"),
+  },
 });

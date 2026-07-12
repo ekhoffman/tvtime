@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { initPosthog } from "@/lib/posthog/client";
+import { installBugReportListeners } from "@/lib/bugReport/context";
 // Self-hosted (not a Google Fonts <link>) so the font is available
 // synchronously from the same bundle, not an async third-party network
 // request - avoids a font-swap height change racing WatchListView's
@@ -29,6 +31,9 @@ import "./globals.css";
 if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
   window.history.scrollRestoration = "manual";
 }
+
+initPosthog();
+installBugReportListeners();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
