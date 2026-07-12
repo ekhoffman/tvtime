@@ -13,11 +13,9 @@ const RATE_LIMIT_MAX = 5;
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 const DESCRIPTION_MIN = 10;
 const DESCRIPTION_MAX = 2000;
-const TRYING_TO_DO_MAX = 500;
 
 interface BugReportBody {
   description?: string;
-  tryingToDo?: string;
   context?: Record<string, unknown>;
 }
 
@@ -42,20 +40,16 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function buildIssueBody(params: {
   description: string;
-  tryingToDo: string | null;
   email: string;
   userId: string;
   context: Record<string, unknown> | undefined;
 }): string {
-  const { description, tryingToDo, email, userId, context } = params;
+  const { description, email, userId, context } = params;
   const ctx = context ?? {};
   const replayUrl = typeof ctx.replayUrl === "string" ? ctx.replayUrl : null;
 
   return `## Description
 ${description}
-
-## What they were trying to do
-${tryingToDo || "_Not provided_"}
 
 ---
 
@@ -122,7 +116,6 @@ Deno.serve(async (req) => {
 
   const body: BugReportBody = await req.json().catch(() => ({}));
   const description = (body.description ?? "").trim();
-  const tryingToDo = (body.tryingToDo ?? "").trim().slice(0, TRYING_TO_DO_MAX);
 
   if (description.length < DESCRIPTION_MIN || description.length > DESCRIPTION_MAX) {
     return jsonResponse(
@@ -138,7 +131,6 @@ Deno.serve(async (req) => {
   const title = `[Bug] ${description.slice(0, 60)}${description.length > 60 ? "…" : ""}`;
   const issueBody = buildIssueBody({
     description,
-    tryingToDo: tryingToDo || null,
     email: user.email ?? "unknown",
     userId: user.id,
     context: body.context,
