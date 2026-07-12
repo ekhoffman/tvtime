@@ -21,10 +21,22 @@ interface BugReportBody {
   context?: Record<string, unknown>;
 }
 
+// Unlike refresh-shows / refresh-shows-report (invoked server-side by cron,
+// never by a browser), this function is called directly from the app via
+// supabase.functions.invoke(), which is a real cross-origin fetch from
+// tvtimetravel.wyelark.com to the *.supabase.co function URL. Without these
+// headers the browser's CORS preflight (OPTIONS) gets no
+// Access-Control-Allow-Origin back and blocks the request before it ever
+// reaches the POST handler below.
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...corsHeaders },
   });
 }
 
@@ -74,6 +86,8 @@ ${JSON.stringify(ctx, null, 2).slice(0, 20000)}
 }
 
 Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
   const authHeader = req.headers.get("Authorization");
   if (!authHeader) return jsonResponse({ error: "Missing Authorization header" }, 401);
 
