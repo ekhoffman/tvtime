@@ -7,3 +7,13 @@ Note: `tv-tracker-prd.md` and `design/README.md` describe the target as Next.js 
 Path alias `@/` resolves to the repo root (kept in sync across `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`).
 
 See `tv-tracker-prd.md` for the full product spec, `design/` for design references (mocks, tokens), and `docs/` for write-ups of tricky implementation bugs.
+
+## Automated bug-fix agent (`claude-fix` workflow)
+
+`.github/workflows/claude-fix.yml` runs Claude Code automatically when the `claude-fix` label is added to a GitHub issue - this is how bug reports filed through the in-app bug report feature get picked up for an automated fix attempt. If you are running as that automated agent, follow these constraints in addition to everything else in this file:
+
+- Never push directly to `main` - work only on the branch the action creates for you.
+- Do not modify `.github/workflows/**`, `package.json`, `package-lock.json`, or `supabase/schema.sql` unless the fix genuinely requires it - if it does, explain why in the PR description.
+- Run `npm run lint` and `npx tsc --noEmit` before opening the PR; fix anything they surface in your own change before finishing.
+- Open the pull request as a **draft**, with a two-part description: a plain-language "What changed and why" section a non-engineer could read, followed by a "Code changes" section with technical detail.
+- If you cannot confidently fix the issue (unclear repro, needs a product decision, etc.), say so in a comment on the issue instead of guessing or opening a low-confidence PR.

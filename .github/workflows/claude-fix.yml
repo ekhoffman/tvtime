@@ -1,0 +1,46 @@
+name: Claude Bug Fix
+
+# Fires when the "claude-fix" label is added to an issue - this is how bug
+# reports filed through the in-app bug report feature
+# (supabase/functions/bug-report/index.ts) get picked up for an automated
+# fix attempt. See AGENTS.md's "Automated bug-fix agent" section for the
+# constraints Claude follows when running as this workflow.
+on:
+  issues:
+    types: [labeled]
+
+jobs:
+  fix:
+    if: github.event.label.name == 'claude-fix'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          label_trigger: "claude-fix"
+          base_branch: "main"
+          track_progress: true
+          prompt: |
+            REPO: ${{ github.repository }}
+            ISSUE NUMBER: ${{ github.event.issue.number }}
+
+            This issue was filed through the app's in-app bug report feature
+            and just got labeled claude-fix. Read the issue body (it includes
+            a context table and a collapsible debug JSON block) and try to
+            fix it.
+
+            Follow the constraints in AGENTS.md's "Automated bug-fix agent"
+            section, in addition to the rest of that file.
+
+            When you are done, open a draft pull request that fixes the
+            issue.
+          claude_args: |
+            --allowedTools "Read,Write,Edit,Grep,Glob,Bash(npm run lint:*),Bash(npx tsc --noEmit:*),Bash(npm run test:*),Bash(git:*)"
