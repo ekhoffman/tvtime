@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
 // Plain supabase-js client (not @supabase/ssr's createBrowserClient) - the
@@ -12,9 +13,22 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 // settings said. Plain supabase-js persists to localStorage by default
 // instead, which isn't subject to that same cap, and is the natural choice
 // for a pure client-side SPA with no cookie/server dependency left anyway.
+//
+// Memoized to a single instance: every caller across the app (RequireAuth,
+// all of lib/data/*, every settings/auth/bug-report component) invokes
+// createClient() independently on each render/mount. Each one persists to
+// the same localStorage key, so returning a fresh GoTrueClient per call
+// meant dozens of instances all racing over that key - the exact scenario
+// supabase-js's own "Multiple GoTrueClient instances detected" warning
+// exists to catch. One real client, handed out on every call, fixes it.
+let client: SupabaseClient | undefined;
+
 export function createClient() {
-  return createSupabaseClient(
-    import.meta.env.VITE_SUPABASE_URL,
-    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-  );
+  if (!client) {
+    client = createSupabaseClient(
+      import.meta.env.VITE_SUPABASE_URL,
+      import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    );
+  }
+  return client;
 }
