@@ -54,3 +54,22 @@ test("searching, tracking, and untracking a show round-trips cleanly", async ({ 
   // step of a self-cleaning test.
   await waitForPersistence(page);
 });
+
+test("a failed search shows a retryable error instead of hanging on skeletons", async ({ page }) => {
+  await page.goto("/search");
+
+  // searchShows (lib/data/search.ts) calls out to TVMaze directly from the
+  // browser - abort that request to simulate the network/API failure path,
+  // which previously left the skeleton rows on screen forever with no
+  // feedback (Step 3 of the tech-debt cleanup this test locks in).
+  await page.route("**/api.tvmaze.com/**", (route) => route.abort());
+
+  await page.getByLabel("Search shows").fill(UNSEEDED_SHOW_QUERY);
+  await expect(page.getByRole("alert")).toContainText("Couldn't search shows");
+
+  // Let the retry succeed this time, and confirm it recovers into a normal
+  // result list rather than staying stuck on the error.
+  await page.unroute("**/api.tvmaze.com/**");
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("button", { name: /^(Watch|Watching|Watched)$/ }).first()).toBeVisible({ timeout: 10_000 });
+});

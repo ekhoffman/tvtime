@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useParams } from "react-router-dom";
 import { ShowHeader } from "@/components/show-detail/ShowHeader";
 import { NotFoundView } from "@/components/show-detail/NotFoundView";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
 import { getCastMembers, getSeasons, getShowDetail } from "@/lib/data/shows";
 import { useUser } from "@/lib/state/UserProvider";
 import type { CastMember, Season, Show } from "@/lib/data/types";
@@ -43,6 +44,8 @@ export function ShowLayout() {
   const { id: userId } = useUser();
   const [data, setData] = useState<ShowOutletContext | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -52,22 +55,32 @@ export function ShowLayout() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setData(null);
     setNotFound(false);
-    Promise.all([getShowDetail(showId, userId), getSeasons(showId, userId), getCastMembers(showId)]).then(
-      ([show, seasons, cast]) => {
+    setError(false);
+    Promise.all([getShowDetail(showId, userId), getSeasons(showId, userId), getCastMembers(showId)])
+      .then(([show, seasons, cast]) => {
         if (cancelled) return;
         if (!show) {
           setNotFound(true);
           return;
         }
         setData({ show, seasons, cast });
-      },
-    );
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [showId, userId]);
+  }, [showId, userId, retryToken]);
 
   if (notFound) return <NotFoundView label="Show" />;
+  if (error) {
+    return (
+      <div className="px-5 pt-4">
+        <ErrorBanner message="Couldn't load this show." onRetry={() => setRetryToken((t) => t + 1)} />
+      </div>
+    );
+  }
   if (!data) return <ShowLoading />;
 
   return (

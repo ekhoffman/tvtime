@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SearchResultRow } from "./SearchResultRow";
 import { SearchResultSkeleton } from "./SearchResultSkeleton";
 import { SectionLabel } from "@/components/ui/SectionLabel";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
 import { searchShows } from "@/lib/data/search";
 import { getPopularShowCandidates } from "@/lib/data/popular-shows";
 import { getSeasons } from "@/lib/data/shows";
@@ -32,6 +33,11 @@ export function SearchView() {
   // from the previous completed search reading as a false "No shows found"
   // for whatever's been typed since.
   const [resultsQuery, setResultsQuery] = useState("");
+  const [searchError, setSearchError] = useState(false);
+  const [popularError, setPopularError] = useState(false);
+  const [popularRetryToken, setPopularRetryToken] = useState(0);
+  const [searchRetryToken, setSearchRetryToken] = useState(0);
+  const [trackError, setTrackError] = useState<SearchResult | null>(null);
 
   // The tab switch to Search is a client-side navigation, not a fresh mount
   // of TabsLayout's shared scroll container (see its comment) - without
@@ -47,35 +53,51 @@ export function SearchView() {
     if (!trimmed) return;
 
     let active = true;
+    // Intentional: clear a previous query's error immediately rather than
+    // waiting on this query's own result, same as ShowLayout's reset-on-id-
+    // change pattern.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSearchError(false);
     // Debounced: searchShows now hits TVMaze's real (rate-limited) API rather
     // than filtering an in-memory mock, so firing on every keystroke risks
     // spamming requests for a single search.
     const timeout = setTimeout(() => {
-      searchShows(query, userId).then((r) => {
-        if (active) {
+      searchShows(query, userId)
+        .then((r) => {
+          if (!active) return;
           setResults(r);
           setResultsQuery(trimmed);
-        }
-      });
+        })
+        .catch(() => {
+          if (active) setSearchError(true);
+        });
     }, 300);
     return () => {
       active = false;
       clearTimeout(timeout);
     };
-  }, [query, userId]);
+  }, [query, userId, searchRetryToken]);
 
   const trimmedQuery = query.trim();
-  const searching = trimmedQuery !== "" && trimmedQuery !== resultsQuery;
+  const searching = trimmedQuery !== "" && trimmedQuery !== resultsQuery && !searchError;
 
   useEffect(() => {
     let active = true;
-    getPopularShowCandidates(userId).then((r) => {
-      if (active) setPopularCandidates(r);
-    });
+    // Intentional: clear the previous attempt's error immediately on retry,
+    // same reasoning as the search effect above.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPopularError(false);
+    getPopularShowCandidates(userId)
+      .then((r) => {
+        if (active) setPopularCandidates(r);
+      })
+      .catch(() => {
+        if (active) setPopularError(true);
+      });
     return () => {
       active = false;
     };
-  }, [userId]);
+  }, [userId, popularRetryToken]);
 
   // Excluding already-tracked shows here (against live store state) rather
   // than baking it into the cached fetch means tracking one of these shows
@@ -96,6 +118,7 @@ export function SearchView() {
   // for a show with no watch history yet), untracking removes it the same
   // way the overflow menu's Remove action does.
   async function handleToggleTracked(result: SearchResult) {
+    setTrackError(null);
     if (result.tracked) {
       setResultTrackedFlag(result.id, false);
       store.removeShowFromActive(result.id);
@@ -103,12 +126,22 @@ export function SearchView() {
     }
 
     setResultTrackedFlag(result.id, true);
-    const seasons = await getSeasons(result.id, userId);
-    const resume = findResumePoint(seasons, store);
-    if (resume) {
-      store.addShowToNotStarted(result, resume.episode, resume.upcoming);
-    } else {
-      store.trackShowOnly(result.id);
+    try {
+      const seasons = await getSeasons(result.id, userId);
+      const resume = findResumePoint(seasons, store);
+      if (resume) {
+        store.addShowToNotStarted(result, resume.episode, resume.upcoming);
+      } else {
+        store.trackShowOnly(result.id);
+      }
+    } catch {
+      // Revert the optimistic "tracked" flip - without this, a failed
+      // getSeasons call left the UI showing the show as tracked while the
+      // store never actually gained it, so untrack would fail silently on
+      // an already-orphaned checkmark. Keep the original (untracked) result
+      // around so the retry button can re-attempt the exact same action.
+      setResultTrackedFlag(result.id, false);
+      setTrackError({ ...result, tracked: false });
     }
   }
 
@@ -135,15 +168,26 @@ export function SearchView() {
       </div>
 
       <div className="px-5 pb-10 pt-3.5">
+        {trackError && (
+          <div className="mb-3.5">
+            <ErrorBanner message={`Couldn't track ${trackError.name}.`} onRetry={() => handleToggleTracked(trackError)} />
+          </div>
+        )}
         {trimmedQuery === "" ? (
           <>
             <SectionLabel>Popular Shows</SectionLabel>
-            {popularCandidates !== null
-              ? visiblePopularShows.map((result) => (
-                  <SearchResultRow key={result.id} result={result} onToggleTracked={() => handleToggleTracked(result)} />
-                ))
-              : Array.from({ length: POPULAR_SKELETON_COUNT }, (_, i) => <SearchResultSkeleton key={i} />)}
+            {popularError ? (
+              <ErrorBanner message="Couldn't load Popular Shows." onRetry={() => setPopularRetryToken((t) => t + 1)} />
+            ) : popularCandidates !== null ? (
+              visiblePopularShows.map((result) => (
+                <SearchResultRow key={result.id} result={result} onToggleTracked={() => handleToggleTracked(result)} />
+              ))
+            ) : (
+              Array.from({ length: POPULAR_SKELETON_COUNT }, (_, i) => <SearchResultSkeleton key={i} />)
+            )}
           </>
+        ) : searchError ? (
+          <ErrorBanner message="Couldn't search shows." onRetry={() => setSearchRetryToken((t) => t + 1)} />
         ) : searching ? (
           <>
             <SearchResultSkeleton />

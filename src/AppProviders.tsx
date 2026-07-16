@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { UserProfile, WatchedPage, WatchListSections } from "@/lib/data/types";
 import { recordRouteChange } from "@/lib/bugReport/context";
 import { BugReportLauncher } from "@/components/bugReport/BugReportLauncher";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
 
 // Wraps the authenticated subtree (RequireAuth has already confirmed a
 // session exists by the time this renders) - bootstraps the two providers
@@ -44,6 +45,13 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const [liveTrioData, setLiveTrioData] = useState<Pick<WatchListSections, "watchNext" | "watchLater" | "notStarted"> | null>(
     null,
   );
+  const [historyError, setHistoryError] = useState(false);
+  const [liveTrioError, setLiveTrioError] = useState(false);
+  // Bumping either token re-runs only that fetch's effect below (see the
+  // dependency arrays) - a retry doesn't need to re-fetch the dataset that
+  // already succeeded.
+  const [historyRetryToken, setHistoryRetryToken] = useState(0);
+  const [liveTrioRetryToken, setLiveTrioRetryToken] = useState(0);
 
   // Feeds the bug report form's "recent navigation" debug context - this is
   // the one place both sibling <Routes> blocks in AppRoutes (background page
@@ -54,38 +62,66 @@ export function AppProviders({ children }: { children: ReactNode }) {
     recordRouteChange(location.pathname);
   }, [location.pathname]);
 
+  // Two separate effects (not one shared one) since these are two
+  // independent fetch chains - each renders and can fail/retry on its own
+  // schedule, regardless of the other. StrictMode double-invokes effects
+  // with no cleanup (deliberately, to surface exactly this class of bug) -
+  // without the `ignore` guard in each, a large account's own internal
+  // paginated sub-fetches fired twice concurrently on every mount, which is
+  // what caused the duplicate-key warnings seen previously.
   useEffect(() => {
-    // StrictMode double-invokes effects with no cleanup (deliberately, to
-    // surface exactly this class of bug) - without a guard, either
-    // pipeline's own internal paginated sub-fetches (for large accounts)
-    // fired twice concurrently on every mount, which is what caused the
-    // duplicate-key warnings: two independent full runs racing each other's
-    // offset-based pagination requests against the same live tables. Two
-    // separate flags (not one shared one) since these are two independent
-    // fetch chains - fires whichever settles first regardless of the other.
-    let ignoreHistory = false;
-    let ignoreLiveTrio = false;
+    let ignore = false;
     const supabase = createClient();
 
-    fetchWatchedPage(supabase, user.id, 0).then((page) => {
-      if (!ignoreHistory) setHistoryData(page);
-    });
+    fetchWatchedPage(supabase, user.id, 0)
+      .then((page) => {
+        if (ignore) return;
+        setHistoryData(page);
+        setHistoryError(false);
+      })
+      .catch(() => {
+        if (!ignore) setHistoryError(true);
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [user.id, historyRetryToken]);
+
+  useEffect(() => {
+    let ignore = false;
+    const supabase = createClient();
 
     fetchTrackedShowsInfo(supabase, user.id)
       .then((tracked) => getLiveTrioSections(supabase, user.id, tracked))
       .then((trio) => {
-        if (!ignoreLiveTrio) setLiveTrioData(trio);
+        if (ignore) return;
+        setLiveTrioData(trio);
+        setLiveTrioError(false);
+      })
+      .catch(() => {
+        if (!ignore) setLiveTrioError(true);
       });
 
     return () => {
-      ignoreHistory = true;
-      ignoreLiveTrio = true;
+      ignore = true;
     };
-  }, [user.id]);
+  }, [user.id, liveTrioRetryToken]);
 
   return (
     <UserProvider initial={user}>
       <WatchListStoreProvider historyData={historyData} liveTrioData={liveTrioData}>
+        {(historyError || liveTrioError) && (
+          <div className="px-5 pt-3.5">
+            <ErrorBanner
+              message="Couldn't load your watch list. Check your connection and try again."
+              onRetry={() => {
+                if (historyError) setHistoryRetryToken((t) => t + 1);
+                if (liveTrioError) setLiveTrioRetryToken((t) => t + 1);
+              }}
+            />
+          </div>
+        )}
         {children}
         <BugReportLauncher />
       </WatchListStoreProvider>
