@@ -10,11 +10,15 @@ export function getAdjacentEpisodeIds(episode: EpisodeDetail): { prevId: number 
   };
 }
 
-// Date-only comparison (matches getWatchListSections' own `airdate <= today`
-// convention server-side) - an empty airdate (TVMaze hasn't scheduled one
-// yet) counts as not-yet-aired too.
+// Today as a date-only string (UTC), the shared "has this aired" convention
+// used both for in-memory filtering (hasAired) and as a raw query param
+// where a boolean filter doesn't apply (e.g. Supabase `.lte("airdate", ...)`).
+export function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// An empty airdate (TVMaze hasn't scheduled one yet) counts as not-yet-aired too.
 export function hasAired(airdate: string): boolean {
   if (!airdate) return false;
-  const today = new Date().toISOString().slice(0, 10);
-  return airdate <= today;
+  return airdate <= today();
 }

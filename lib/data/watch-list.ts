@@ -1,4 +1,5 @@
 import type { Episode, ShowSummary, WatchedPage, WatchListCard, WatchListSections } from "@/lib/data/types";
+import { hasAired } from "@/lib/data/episode-utils";
 import { createClient } from "@/lib/supabase/client";
 
 export type TrackedShowsInfo = {
@@ -297,7 +298,6 @@ export async function getLiveTrioSections(
   const activeCards: LiveCardEntry[] = [];
   const laterCards: LiveCardEntry[] = [];
   const now = Date.now();
-  const today = new Date().toISOString().slice(0, 10);
   const recencyWindowMs = watchedSectionDays * 24 * 60 * 60 * 1000;
   const premiereSpotlightWindowMs = PREMIERE_SPOTLIGHT_DAYS * 24 * 60 * 60 * 1000;
 
@@ -309,7 +309,7 @@ export async function getLiveTrioSections(
     // A card's "current"/upcoming episode should never be one that hasn't
     // aired yet - the list is only meant to grow to include an episode once
     // it's actually out, not the moment TVMaze has it scheduled.
-    const airedEpisodes = episodes.filter((ep) => ep.airdate && ep.airdate <= today);
+    const airedEpisodes = episodes.filter((ep) => hasAired(ep.airdate));
 
     const watchedEpisodes = episodes
       .map((ep) => ({ episode: ep, watched: watchedByEpisodeId.get(ep.id) }))

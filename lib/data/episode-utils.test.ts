@@ -1,6 +1,18 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { getAdjacentEpisodeIds, hasAired } from "@/lib/data/episode-utils";
+import { getAdjacentEpisodeIds, hasAired, today } from "@/lib/data/episode-utils";
 import type { EpisodeDetail } from "@/lib/data/types";
+
+describe("today", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("returns a date-only string in UTC", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-05T23:30:00Z"));
+    expect(today()).toBe("2026-07-05");
+  });
+});
 
 describe("hasAired", () => {
   afterEach(() => {

@@ -1,5 +1,5 @@
 import type { CastMember, Episode, EpisodeWithWatchState, Season, Show } from "@/lib/data/types";
-import { hasAired } from "@/lib/data/episode-utils";
+import { hasAired, today } from "@/lib/data/episode-utils";
 import { formatAirTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import { getShowCast, getShowFull, searchShows, type TvMazeCastCredit, type TvMazeShowFull } from "@/lib/tvmaze/client";
@@ -220,8 +220,8 @@ export async function getShowDetail(showId: number, userId: string): Promise<Sho
   const supabase = createClient();
   await ensureShowCached(showId);
 
-  // Date-only, matching getWatchListSections' own `airdate <= today` convention.
-  const today = new Date().toISOString().slice(0, 10);
+  // Date-only, matching getWatchListSections' own `hasAired` convention.
+  const todayStr = today();
 
   // watched_episodes now carries show_id directly, so this no longer depends
   // on the episode ids fetched below - all six queries run concurrently
@@ -237,7 +237,7 @@ export async function getShowDetail(showId: number, userId: string): Promise<Sho
       // The progress bar's denominator: only episodes that have actually
       // aired count toward it, so tracking a show early doesn't show a
       // permanently-stuck-at-1% bar against dozens of unaired episodes.
-      supabase.from("episodes").select("id", { count: "exact", head: true }).eq("show_id", showId).eq("type", "regular").lte("airdate", today),
+      supabase.from("episodes").select("id", { count: "exact", head: true }).eq("show_id", showId).eq("type", "regular").lte("airdate", todayStr),
       supabase
         .from("watched_episodes")
         .select("id, episodes!inner(type)", { count: "exact", head: true })
@@ -253,7 +253,7 @@ export async function getShowDetail(showId: number, userId: string): Promise<Sho
         .eq("user_id", userId)
         .eq("show_id", showId)
         .eq("episodes.type", "regular")
-        .or(`airdate.is.null,airdate.gt.${today}`, { foreignTable: "episodes" }),
+        .or(`airdate.is.null,airdate.gt.${todayStr}`, { foreignTable: "episodes" }),
     ]);
 
   if (!show) return null;
