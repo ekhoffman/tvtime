@@ -43,10 +43,14 @@ WatchListStore's mutating actions persist to Supabase as fire-and-forget promise
 
 ## Commit/push checklist
 
-This repo has no separate CI/CD pipeline - merging a PR into `main` is what triggers Cloudflare Pages' production deploy, so this checklist is effectively the deploy process:
+This repo has no separate CI/CD pipeline - a push to `main` is what triggers Cloudflare Pages' production deploy, so this checklist is effectively the deploy process:
 
 1. Update or add unit tests (`lib/**/*.test.ts`) and/or Playwright specs (`e2e/`) for whatever the change actually affects - a behavior change without a test change is a gap, not a shortcut.
 2. `npm run test` (Vitest) and `npm run test:e2e` (Playwright - already resets the test account at the start via global-setup.ts).
 3. `npm run test:e2e:reset` once more, as a final backstop in case anything in step 2 didn't clean up after itself.
 4. `npx tsc --noEmit` and `npm run lint` clean.
-5. Push / open the PR.
+5. Push directly to `main` - see below for the one case that gets a PR/branch instead.
+
+### When to actually open a PR
+
+Only open a PR (with its own branch) for work tied to a real GitHub issue - i.e., a bug filed through the in-app bug report feature. That's the one case where a PR earns its keep: it gives the issue something to close against and a diff to reference later. Everything else (perf work, chores, test infra, refactors) skips the branch/PR ceremony entirely and goes straight to `main` once the checklist above passes - there's no other human reviewer and no CI gate to route it through, so the extra step was pure overhead.
