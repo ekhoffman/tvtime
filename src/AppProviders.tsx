@@ -45,6 +45,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const [liveTrioData, setLiveTrioData] = useState<Pick<WatchListSections, "watchNext" | "watchLater" | "notStarted"> | null>(
     null,
   );
+  const [rewatchStartedAtByShow, setRewatchStartedAtByShow] = useState<Map<number, string> | null>(null);
   const [historyError, setHistoryError] = useState(false);
   const [liveTrioError, setLiveTrioError] = useState(false);
   // Bumping either token re-runs only that fetch's effect below (see the
@@ -93,10 +94,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
     const supabase = createClient();
 
     fetchTrackedShowsInfo(supabase, user.id)
-      .then((tracked) => getLiveTrioSections(supabase, user.id, tracked))
-      .then((trio) => {
+      .then((tracked) => getLiveTrioSections(supabase, user.id, tracked).then((trio) => ({ tracked, trio })))
+      .then(({ tracked, trio }) => {
         if (ignore) return;
         setLiveTrioData(trio);
+        setRewatchStartedAtByShow(tracked.rewatchStartedAtByShow);
         setLiveTrioError(false);
       })
       .catch(() => {
@@ -110,7 +112,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   return (
     <UserProvider initial={user}>
-      <WatchListStoreProvider historyData={historyData} liveTrioData={liveTrioData}>
+      <WatchListStoreProvider historyData={historyData} liveTrioData={liveTrioData} rewatchStartedAtByShow={rewatchStartedAtByShow}>
         {(historyError || liveTrioError) && (
           <div className="px-5 pt-3.5">
             <ErrorBanner

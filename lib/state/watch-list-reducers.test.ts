@@ -294,6 +294,50 @@ describe("unwatchEpisode", () => {
     expect(result.notStarted[0].episode.id).toBe(1);
     expect(result.notStarted[0].upcomingEpisodes.map((e) => e.id)).toEqual([2]);
   });
+
+  it("ignores pre-rewatch watch history when computing the target section, dropping to Not Started", () => {
+    // Both remaining watched entries predate the show's rewatch boundary -
+    // they're permanent history (per the Watched section's own rule), but
+    // shouldn't count as "recent activity" for this cycle, so the card
+    // should read as having zero watch history this cycle and land in Not
+    // Started, not Watch Next/Watch Later.
+    const e1 = episode(1, 1, 1, daysAgo(200));
+    const e2 = episode(2, 1, 2, daysAgo(1));
+    const preRewatch1 = { ...card(e1), watched: true, watchedAt: daysAgo(200) };
+    const preRewatch2 = { ...card(e2), watched: true, watchedAt: daysAgo(1) };
+    const liveCard = card(episode(3, 1, 3, daysAgo(1)));
+    const sections = { ...emptySections(), watched: [preRewatch1, preRewatch2], watchNext: [liveCard] };
+    const rewatchStartedAt = new Date().toISOString(); // rewatch just started, after both entries
+
+    const result = unwatchEpisode(sections, 1, rewatchStartedAt);
+
+    expect(result.watchNext).toEqual([]);
+    expect(result.watchLater).toEqual([]);
+    expect(result.notStarted).toHaveLength(1);
+    expect(result.notStarted[0].episode.id).toBe(2);
+  });
+
+  it("still counts a watch from on/after the rewatch boundary toward the target section", () => {
+    // No live card exists for the show yet, and there's a second, more
+    // recent watched entry that's from on/after the rewatch boundary - that
+    // alone should be enough to restore the unwatched entry into Watch Next
+    // (not Not Started), same as the boundary-agnostic "keeps active" case
+    // above, just with pre-boundary history also present and correctly
+    // ignored.
+    const oldEpisode = episode(1, 1, 1, daysAgo(200));
+    const recentEpisode = episode(2, 1, 2, daysAgo(1));
+    const preRewatch = { ...card(oldEpisode), watched: true, watchedAt: daysAgo(200) };
+    const postRewatch = { ...card(recentEpisode), watched: true, watchedAt: daysAgo(1) };
+    const sections = { ...emptySections(), watched: [preRewatch, postRewatch] };
+    const rewatchStartedAt = daysAgo(5); // after preRewatch's watchedAt, before postRewatch's
+
+    const result = unwatchEpisode(sections, 0, rewatchStartedAt);
+
+    expect(result.watchNext).toHaveLength(1);
+    expect(result.watchNext[0].episode.id).toBe(1);
+    expect(result.watchLater).toEqual([]);
+    expect(result.notStarted).toEqual([]);
+  });
 });
 
 describe("markQueuedEpisodeWatched", () => {

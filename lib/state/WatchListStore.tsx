@@ -9,6 +9,7 @@ import {
   incrementRewatch as incrementRewatchAction,
   markEpisodeWatched,
   markSeasonWatched as markSeasonWatchedAction,
+  startShowRewatch as startShowRewatchAction,
   trackShow,
   unmarkEpisodeWatched,
   untrackShow,
@@ -53,6 +54,20 @@ export type WatchListStoreValue = {
   /** Whether this show appears anywhere in the Watch List (live or watched) -
    *  i.e. is tracked, regardless of whether any episode has been watched yet. */
   isShowTracked: (showId: number) => boolean;
+  /** The active rewatch epoch boundary for a show, if any - see
+   *  resolveEpisodeWatched/resolveEpisodeWatchCount and the reducers'
+   *  filterToActiveRewatchCycle. */
+  findRewatchStartedAt: (showId: number) => string | null;
+  /** Starts a fresh rewatch cycle for a fully-caught-up show: resets it to a
+   *  Not Started card at episode 1 (everything else queued behind it) and
+   *  sets its rewatch boundary to now, so subsequent watches/reads are scoped
+   *  to this cycle while the show's prior watch history stays intact in the
+   *  Watched section. Only meaningful for a show with no live card currently
+   *  (i.e. isShowFullyWatched) - callers gate on that before calling this.
+   *  allEpisodeIds evicts any stale pre-rewatch localOverrides entries for
+   *  the show, so a stale override can't outrank the fresh post-boundary
+   *  state (see resolveEpisodeWatched's override-before-server-flag order). */
+  startShowRewatch: (show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[], allEpisodeIds: Set<number>) => void;
   /** Marks the card watched; returns the id of the episode that becomes the
    *  new current one for that show (if the queue had more), or null. */
   markWatched: (section: SectionKey, index: number) => number | null;
@@ -144,10 +159,15 @@ type PersistFailure = {
 export function WatchListStoreProvider({
   historyData,
   liveTrioData,
+  rewatchStartedAtByShow,
   children,
 }: {
   historyData: WatchedPage | null;
   liveTrioData: Pick<WatchListSections, "watchNext" | "watchLater" | "notStarted"> | null;
+  /** Per-show active rewatch boundaries, fetched alongside liveTrioData (both
+   *  come from the same fetchTrackedShowsInfo call in AppProviders) - null
+   *  until that fetch resolves, same as liveTrioData itself. */
+  rewatchStartedAtByShow: Map<number, string> | null;
   children: React.ReactNode;
 }) {
   const { id: userId } = useUser();
@@ -177,6 +197,13 @@ export function WatchListStoreProvider({
     setSections((prev) => ({ ...prev, ...liveTrioData }));
     setLiveTrioLoaded(true);
   }, [liveTrioData]);
+
+  const [rewatchBoundaries, setRewatchBoundaries] = useState<Map<number, string>>(new Map());
+  useEffect(() => {
+    if (rewatchStartedAtByShow === null) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRewatchBoundaries(rewatchStartedAtByShow);
+  }, [rewatchStartedAtByShow]);
 
   const [returnHomeSignal, setReturnHomeSignal] = useState(0);
   const [localOverrides, setLocalOverrides] = useState<Map<number, { watched: boolean; watchCount: number }>>(
@@ -261,6 +288,10 @@ export function WatchListStoreProvider({
     return allSections.some((key) => sections[key].some((c) => c.show.id === showId)) || extraTrackedShowIds.has(showId);
   }
 
+  function findRewatchStartedAt(showId: number): string | null {
+    return rewatchBoundaries.get(showId) ?? null;
+  }
+
   function clearExplicitlyUntracked(showId: number) {
     setExplicitlyUntrackedShowIds((prev) => {
       if (!prev.has(showId)) return prev;
@@ -274,7 +305,7 @@ export function WatchListStoreProvider({
     const current = sections[section][index];
     const nextEpisodeId = current.upcomingEpisodes.length > 0 ? current.upcomingEpisodes[0].id : null;
     setSections((prev) => advanceEpisode(prev, section, index));
-    persist(() => markEpisodeWatched(current.episode.id, current.show.id, userId), "watched episode");
+    persist(() => markEpisodeWatched(current.episode.id, current.show.id, userId, findRewatchStartedAt(current.show.id)), "watched episode");
     return nextEpisodeId;
   }
 
@@ -282,7 +313,7 @@ export function WatchListStoreProvider({
     const card = sections[location.section][location.cardIndex];
     const episodeId = card.upcomingEpisodes[location.queueIndex].id;
     setSections((prev) => markQueuedEpisodeWatched(prev, location));
-    persist(() => markEpisodeWatched(episodeId, card.show.id, userId), "watched episode");
+    persist(() => markEpisodeWatched(episodeId, card.show.id, userId, findRewatchStartedAt(card.show.id)), "watched episode");
   }
 
   function incrementRewatch(watchedIndex: number) {
@@ -298,18 +329,21 @@ export function WatchListStoreProvider({
   }
 
   function markUnwatched(watchedIndex: number) {
-    const episodeId = sections.watched[watchedIndex].episode.id;
-    setSections((prev) => unwatchEpisode(prev, watchedIndex));
+    const entry = sections.watched[watchedIndex];
+    const episodeId = entry.episode.id;
+    const rewatchStartedAt = findRewatchStartedAt(entry.show.id);
+    setSections((prev) => unwatchEpisode(prev, watchedIndex, rewatchStartedAt));
     persist(() => unmarkEpisodeWatched(episodeId, userId), "unwatched episode");
   }
 
   function markSeasonWatched(showId: number, episodeIds: Set<number>) {
     setSections((prev) => markSeasonWatchedInSections(prev, showId, episodeIds));
-    persist(() => markSeasonWatchedAction(showId, Array.from(episodeIds), userId), "season watched");
+    persist(() => markSeasonWatchedAction(showId, Array.from(episodeIds), userId, findRewatchStartedAt(showId)), "season watched");
   }
 
   function unwatchSeason(showId: number, episodeIds: Set<number>) {
-    setSections((prev) => unwatchSeasonInSections(prev, showId, episodeIds));
+    const rewatchStartedAt = findRewatchStartedAt(showId);
+    setSections((prev) => unwatchSeasonInSections(prev, showId, episodeIds, rewatchStartedAt));
     persist(() => unwatchSeasonAction(Array.from(episodeIds), userId), "season unwatched");
   }
 
@@ -352,6 +386,18 @@ export function WatchListStoreProvider({
     persist(() => trackShow(showId, userId), "track");
   }
 
+  function startShowRewatch(show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[], allEpisodeIds: Set<number>) {
+    setSections((prev) => addToNotStartedSection(prev, show, episode, upcomingEpisodes));
+    setRewatchBoundaries((prev) => new Map(prev).set(show.id, new Date().toISOString()));
+    setLocalOverrides((prev) => {
+      if (![...allEpisodeIds].some((id) => prev.has(id))) return prev;
+      const next = new Map(prev);
+      for (const id of allEpisodeIds) next.delete(id);
+      return next;
+    });
+    persist(() => startShowRewatchAction(show.id, userId), "rewatch");
+  }
+
   function reconcileTrackedFromServer(showId: number, tracked: boolean) {
     if (!tracked) return; // isShowTracked's default (untracked) already agrees
     setExtraTrackedShowIds((prev) => (prev.has(showId) ? prev : new Set(prev).add(showId)));
@@ -364,7 +410,7 @@ export function WatchListStoreProvider({
 
   function markLocalWatched(episodeId: number, showId: number) {
     setLocalOverrides((prev) => new Map(prev).set(episodeId, { watched: true, watchCount: 1 }));
-    persist(() => markEpisodeWatched(episodeId, showId, userId), "watched episode");
+    persist(() => markEpisodeWatched(episodeId, showId, userId, findRewatchStartedAt(showId)), "watched episode");
   }
 
   function incrementLocalRewatch(episodeId: number, showId: number, baseWatchCount: number) {
@@ -401,6 +447,8 @@ export function WatchListStoreProvider({
     findWatchedIndex,
     findQueuedEpisode,
     isShowTracked,
+    findRewatchStartedAt,
+    startShowRewatch,
     markWatched,
     markQueuedWatched,
     incrementRewatch,

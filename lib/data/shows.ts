@@ -224,39 +224,57 @@ export async function getShowDetail(showId: number, userId: string): Promise<Sho
   const todayStr = today();
 
   // watched_episodes now carries show_id directly, so this no longer depends
-  // on the episode ids fetched below - all six queries run concurrently
-  // instead of watchedCount waiting on a prior round trip. All three episode
-  // counts are filtered to type="regular" - specials don't count toward
-  // progress (TV Time didn't count them either, and TVMaze itself excludes
-  // them from an episode's "position" in a season).
-  const [{ data: show }, { count: seasonsCount }, { data: tracked }, { count: airedEpisodes }, { count: watchedCount }, { count: unairedWatchedCount }] =
-    await Promise.all([
-      supabase.from("shows").select("*").eq("id", showId).maybeSingle(),
-      supabase.from("seasons").select("id", { count: "exact", head: true }).eq("show_id", showId),
-      supabase.from("tracked_shows").select("id").eq("user_id", userId).eq("show_id", showId).is("removed_at", null).maybeSingle(),
-      // The progress bar's denominator: only episodes that have actually
-      // aired count toward it, so tracking a show early doesn't show a
-      // permanently-stuck-at-1% bar against dozens of unaired episodes.
-      supabase.from("episodes").select("id", { count: "exact", head: true }).eq("show_id", showId).eq("type", "regular").lte("airdate", todayStr),
-      supabase
-        .from("watched_episodes")
-        .select("id, episodes!inner(type)", { count: "exact", head: true })
-        .eq("user_id", userId)
-        .eq("show_id", showId)
-        .eq("episodes.type", "regular"),
-      // Confirmed-watched-anyway despite not having aired (see the Unaired
-      // Episode confirm modal) still needs to count toward the denominator -
-      // otherwise marking one watched could push progress past 100%.
-      supabase
-        .from("watched_episodes")
-        .select("id, episodes!inner(type, airdate)", { count: "exact", head: true })
-        .eq("user_id", userId)
-        .eq("show_id", showId)
-        .eq("episodes.type", "regular")
-        .or(`airdate.is.null,airdate.gt.${todayStr}`, { foreignTable: "episodes" }),
-    ]);
+  // on the episode ids fetched below. All three episode counts are filtered
+  // to type="regular" - specials don't count toward progress (TV Time didn't
+  // count them either, and TVMaze itself excludes them from an episode's
+  // "position" in a season).
+  const [{ data: show }, { count: seasonsCount }, { data: tracked }, { count: airedEpisodes }] = await Promise.all([
+    supabase.from("shows").select("*").eq("id", showId).maybeSingle(),
+    supabase.from("seasons").select("id", { count: "exact", head: true }).eq("show_id", showId),
+    supabase
+      .from("tracked_shows")
+      .select("id, rewatch_started_at")
+      .eq("user_id", userId)
+      .eq("show_id", showId)
+      .is("removed_at", null)
+      .maybeSingle(),
+    // The progress bar's denominator: only episodes that have actually
+    // aired count toward it, so tracking a show early doesn't show a
+    // permanently-stuck-at-1% bar against dozens of unaired episodes.
+    supabase.from("episodes").select("id", { count: "exact", head: true }).eq("show_id", showId).eq("type", "regular").lte("airdate", todayStr),
+  ]);
 
   if (!show) return null;
+
+  // If a rewatch is active, only watches on or after its boundary count
+  // toward this cycle's progress - a pre-rewatch row is stale history (still
+  // kept, still shown in the Watched section), not evidence this cycle has
+  // seen the episode yet. Depends on `tracked` above, so these two can't join
+  // the first Promise.all - only actually adds a round trip while rewatching,
+  // which is the uncommon case.
+  const rewatchStartedAt = tracked?.rewatch_started_at ?? null;
+
+  let watchedCountQuery = supabase
+    .from("watched_episodes")
+    .select("id, episodes!inner(type)", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("show_id", showId)
+    .eq("episodes.type", "regular");
+  if (rewatchStartedAt) watchedCountQuery = watchedCountQuery.gte("watched_at", rewatchStartedAt);
+
+  // Confirmed-watched-anyway despite not having aired (see the Unaired
+  // Episode confirm modal) still needs to count toward the denominator -
+  // otherwise marking one watched could push progress past 100%.
+  let unairedWatchedCountQuery = supabase
+    .from("watched_episodes")
+    .select("id, episodes!inner(type, airdate)", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("show_id", showId)
+    .eq("episodes.type", "regular")
+    .or(`airdate.is.null,airdate.gt.${todayStr}`, { foreignTable: "episodes" });
+  if (rewatchStartedAt) unairedWatchedCountQuery = unairedWatchedCountQuery.gte("watched_at", rewatchStartedAt);
+
+  const [{ count: watchedCount }, { count: unairedWatchedCount }] = await Promise.all([watchedCountQuery, unairedWatchedCountQuery]);
 
   const progressTotal = (airedEpisodes ?? 0) + (unairedWatchedCount ?? 0);
 
@@ -300,14 +318,23 @@ export async function getSeasons(showId: number, userId: string): Promise<Season
   // watched_episodes now carries show_id directly, so this no longer depends
   // on episodeRows below - runs concurrently with the season/episode fetch
   // instead of waiting on it first.
-  const [{ data: seasonRows }, { data: episodeRows }, { data: watched }] = await Promise.all([
+  const [{ data: seasonRows }, { data: episodeRows }, { data: watched }, { data: tracked }] = await Promise.all([
     supabase.from("seasons").select("*").eq("show_id", showId).order("number"),
     supabase.from("episodes").select("*").eq("show_id", showId).order("season_number").order("episode_number"),
     supabase.from("watched_episodes").select("episode_id, watched_at, watch_count").eq("user_id", userId).eq("show_id", showId),
+    supabase.from("tracked_shows").select("rewatch_started_at").eq("user_id", userId).eq("show_id", showId).is("removed_at", null).maybeSingle(),
   ]);
 
+  // Same boundary-filtering rule as getShowDetail/getLiveTrioSections - a
+  // watched_episodes row that predates an active rewatch's start doesn't
+  // count as watched for this cycle (episodesView, isShowFullyWatched,
+  // computeShowProgressPercent, and findResumePoint all inherit this
+  // automatically since they're all downstream of this single choke point).
+  const rewatchStartedAt = tracked?.rewatch_started_at ?? null;
   const watchedById = new Map<number, { watched_at: string; watch_count: number }>();
-  for (const w of watched ?? []) watchedById.set(w.episode_id, w);
+  for (const w of watched ?? []) {
+    if (rewatchStartedAt === null || w.watched_at >= rewatchStartedAt) watchedById.set(w.episode_id, w);
+  }
 
   function toEpisode(e: NonNullable<typeof episodeRows>[number]): EpisodeWithWatchState {
     const watched = watchedById.get(e.id);

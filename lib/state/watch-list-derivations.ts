@@ -20,8 +20,24 @@ export type EpisodeWatchSource = {
   findLocalOverride: (episodeId: number) => { watched: boolean; watchCount: number } | null;
   findLiveCard: (episodeId: number) => unknown;
   findQueuedEpisode: (episodeId: number) => unknown;
-  sections: { watched: { watchCount: number }[] };
+  /** The active rewatch boundary for a show, if any - see resolveEpisodeWatched. */
+  findRewatchStartedAt: (showId: number) => string | null;
+  sections: { watched: { watchCount: number; watchedAt?: string }[] };
 };
+
+// A sections.watched entry is permanent history (untouched by a rewatch, by
+// design - see the "Migration: show-level rewatch epoch" schema comment), so
+// its mere presence there isn't enough to prove an episode counts as watched
+// for the show's *current* cycle once a rewatch is active. Without this
+// check, resolveEpisodeWatched below would keep reporting an episode as
+// watched right after starting a rewatch on it, purely because its old watch
+// is still sitting in the (deliberately unfiltered) Watched section - most
+// visible immediately after starting a rewatch on a just-finished show, when
+// the very episodes that need to read as freshly unwatched are exactly the
+// ones most likely still loaded in that section.
+function isStaleForRewatch(watchedAt: string | undefined, rewatchStartedAt: string | null): boolean {
+  return rewatchStartedAt !== null && (!watchedAt || watchedAt < rewatchStartedAt);
+}
 
 // Some episodes (e.g. a show's current Watch List card, or one queued behind
 // it) are also tracked by the store - the store is the source of truth for
@@ -32,7 +48,11 @@ export type EpisodeWatchSource = {
 // recorded this session, then to whatever static watched flag the caller
 // already has for it.
 export function resolveEpisodeWatched(episode: EpisodeWithWatchState, store: EpisodeWatchSource): boolean {
-  if (store.findWatchedIndex(episode.id) !== null) return true;
+  const watchedIndex = store.findWatchedIndex(episode.id);
+  if (watchedIndex !== null) {
+    const rewatchStartedAt = store.findRewatchStartedAt(episode.showId);
+    if (!isStaleForRewatch(store.sections.watched[watchedIndex].watchedAt, rewatchStartedAt)) return true;
+  }
   const override = store.findLocalOverride(episode.id);
   if (override) return override.watched;
   if (store.findLiveCard(episode.id) !== null || store.findQueuedEpisode(episode.id) !== null) return false;
@@ -41,7 +61,12 @@ export function resolveEpisodeWatched(episode: EpisodeWithWatchState, store: Epi
 
 export function resolveEpisodeWatchCount(episode: EpisodeWithWatchState, store: EpisodeWatchSource): number {
   const watchedIndex = store.findWatchedIndex(episode.id);
-  if (watchedIndex !== null) return store.sections.watched[watchedIndex].watchCount;
+  if (watchedIndex !== null) {
+    const rewatchStartedAt = store.findRewatchStartedAt(episode.showId);
+    if (!isStaleForRewatch(store.sections.watched[watchedIndex].watchedAt, rewatchStartedAt)) {
+      return store.sections.watched[watchedIndex].watchCount;
+    }
+  }
   const override = store.findLocalOverride(episode.id);
   if (override) return override.watchCount;
   return episode.watchCount;

@@ -6,6 +6,9 @@ export type TrackedShowsInfo = {
   showIds: number[];
   addedAtByShow: Map<number, string>;
   watchedSectionDays: number;
+  /** Present only for shows with an active rewatch - see getLiveTrioSections'
+   *  per-show boundary filtering below. */
+  rewatchStartedAtByShow: Map<number, string>;
 };
 
 const DEFAULT_WATCHED_SECTION_DAYS = 60;
@@ -212,12 +215,21 @@ export async function fetchTrackedShowsInfo(
 ): Promise<TrackedShowsInfo> {
   const [{ data: settings }, { data: tracked }] = await Promise.all([
     supabase.from("user_settings").select("watched_section_days").eq("user_id", userId).maybeSingle(),
-    supabase.from("tracked_shows").select("show_id, added_at").eq("user_id", userId).is("removed_at", null),
+    supabase
+      .from("tracked_shows")
+      .select("show_id, added_at, rewatch_started_at")
+      .eq("user_id", userId)
+      .is("removed_at", null),
   ]);
   return {
     showIds: (tracked ?? []).map((t) => t.show_id),
     addedAtByShow: new Map((tracked ?? []).map((t) => [t.show_id, t.added_at])),
     watchedSectionDays: settings?.watched_section_days ?? DEFAULT_WATCHED_SECTION_DAYS,
+    rewatchStartedAtByShow: new Map(
+      (tracked ?? [])
+        .filter((t): t is typeof t & { rewatch_started_at: string } => t.rewatch_started_at !== null)
+        .map((t) => [t.show_id, t.rewatch_started_at])
+    ),
   };
 }
 
@@ -238,7 +250,7 @@ export async function getLiveTrioSections(
   tracked: TrackedShowsInfo,
 ): Promise<Pick<WatchListSections, "watchNext" | "watchLater" | "notStarted">> {
   const empty = { watchNext: [] as WatchListCard[], watchLater: [] as WatchListCard[], notStarted: [] as WatchListCard[] };
-  const { showIds, addedAtByShow, watchedSectionDays } = tracked;
+  const { showIds, addedAtByShow, watchedSectionDays, rewatchStartedAtByShow } = tracked;
   if (showIds.length === 0) return empty;
 
   const [showRows, episodeRows, watchedRows] = await Promise.all([
@@ -311,8 +323,24 @@ export async function getLiveTrioSections(
     // it's actually out, not the moment TVMaze has it scheduled.
     const airedEpisodes = episodes.filter((ep) => hasAired(ep.airdate));
 
+    // If this show has an active rewatch, a watched_episodes row only counts
+    // toward this cycle's progress if it was (re-)watched on or after the
+    // boundary - a pre-rewatch row is stale history, not evidence the
+    // episode's been seen again yet. The row itself is left untouched (still
+    // shown in the permanent Watched section via fetchWatchedPage), just
+    // excluded from this show's own live-card classification below.
+    const rewatchStartedAt = rewatchStartedAtByShow.get(showId) ?? null;
+    const watchedByEpisodeIdForShow = new Map(
+      episodes
+        .map((ep) => [ep.id, watchedByEpisodeId.get(ep.id)] as const)
+        .filter((entry): entry is [number, NonNullable<(typeof entry)[1]>] => {
+          const [, watched] = entry;
+          return watched !== undefined && (rewatchStartedAt === null || watched.watched_at >= rewatchStartedAt);
+        })
+    );
+
     const watchedEpisodes = episodes
-      .map((ep) => ({ episode: ep, watched: watchedByEpisodeId.get(ep.id) }))
+      .map((ep) => ({ episode: ep, watched: watchedByEpisodeIdForShow.get(ep.id) }))
       .filter((e) => e.watched !== undefined);
 
     if (watchedEpisodes.length === 0) {
@@ -322,8 +350,8 @@ export async function getLiveTrioSections(
       continue;
     }
 
-    const skippedEpisodeIds = computeSkippedEpisodeIds(airedEpisodes, watchedByEpisodeId);
-    const unwatched = airedEpisodes.filter((ep) => !watchedByEpisodeId.has(ep.id) && !skippedEpisodeIds.has(ep.id));
+    const skippedEpisodeIds = computeSkippedEpisodeIds(airedEpisodes, watchedByEpisodeIdForShow);
+    const unwatched = airedEpisodes.filter((ep) => !watchedByEpisodeIdForShow.has(ep.id) && !skippedEpisodeIds.has(ep.id));
     if (unwatched.length === 0) continue; // fully caught up (or everything left unwatched was skipped) - no live card
 
     const [current, ...upcoming] = unwatched;

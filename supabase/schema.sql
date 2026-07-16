@@ -312,3 +312,14 @@ alter table bug_report_submissions enable row level security;
 -- or Dashboard > Edge Functions > Secrets): GITHUB_TOKEN (fine-grained PAT,
 -- Issues: Read and write only, scoped to this repo), GITHUB_REPO_OWNER,
 -- GITHUB_REPO_NAME.
+
+-- ── Migration: show-level rewatch epoch ─────────────────────────────────────
+-- Replaces the never-used rewatch_active boolean with a real timestamp
+-- boundary: non-null means "currently rewatching, starting at this instant."
+-- Every place that reads watched_episodes for this show needs to treat a row
+-- as watched only if its watched_at is on or after this boundary (when set) -
+-- the row itself is never deleted or rewritten, so the Watched section's
+-- history stays intact across a rewatch. No RLS policy change needed - covered
+-- by the existing per-row tracked_shows policy.
+alter table tracked_shows drop column if exists rewatch_active;
+alter table tracked_shows add column if not exists rewatch_started_at timestamptz;

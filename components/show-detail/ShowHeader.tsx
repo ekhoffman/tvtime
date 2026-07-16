@@ -6,11 +6,13 @@ import { Poster } from "@/components/ui/Poster";
 import { PosterPlaceholder } from "@/components/ui/PosterPlaceholder";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { RewatchModal } from "@/components/ui/RewatchModal";
+import { RewatchStartConfirmModal } from "@/components/ui/RewatchStartConfirmModal";
+import { ShowRewatchModal } from "@/components/ui/ShowRewatchModal";
 import { OverflowMenu } from "./OverflowMenu";
 import { ShowStatusBadge } from "./ShowStatusBadge";
 import { ShowTabs } from "./ShowTabs";
 import { findResumePoint, resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
-import type { Season, Show } from "@/lib/data/types";
+import type { Episode, Season, Show } from "@/lib/data/types";
 
 // Approximate rendered height of the fixed collapsed bar below (badge row +
 // back/title/checkmark row + progress + tabs, plus its own padding) - used
@@ -32,6 +34,21 @@ function isShowFullyWatched(seasons: Season[], store: ReturnType<typeof useWatch
     // whole show, same trap as the per-season check this mirrors.
     return resolved.episodeCount > 0 && resolved.watchedCount >= resolved.episodeCount;
   });
+}
+
+// Where a fresh rewatch should start: unlike findResumePoint (first
+// *unwatched* episode, used for resuming a re-tracked show), a rewatch
+// deliberately restarts at absolute episode 1 regardless of any watch
+// history - the whole point is a clean cycle. Specials are excluded, same as
+// findResumePoint, since they never enter the Watch List.
+function buildRewatchStart(seasons: Season[]): { episode: Episode; upcoming: Episode[]; allEpisodeIds: Set<number> } | null {
+  const episodes = seasons
+    .flatMap((season) => season.episodes)
+    .filter((e) => !e.isSpecial)
+    .sort((a, b) => a.seasonNumber - b.seasonNumber || (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0));
+  if (episodes.length === 0) return null;
+  const [first, ...upcoming] = episodes;
+  return { episode: first, upcoming, allEpisodeIds: new Set(episodes.map((e) => e.id)) };
 }
 
 // show.progressPercent is a server-computed snapshot, static for the whole
@@ -102,6 +119,8 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
   const tracked = store.isShowTracked(show.id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rewatchOpen, setRewatchOpen] = useState(false);
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [rewatchConfirmOpen, setRewatchConfirmOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -182,6 +201,14 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
 
   function handleToggleTracked() {
     if (tracked) {
+      // Once fully caught up, offer a choice (mark as not watched, or start
+      // a fresh rewatch) instead of untracking immediately - mid-series,
+      // there's nothing to rewatch yet, so the existing immediate-untrack
+      // behavior is unchanged.
+      if (watchedAll) {
+        setStatusModalOpen(true);
+        return;
+      }
       store.removeShowFromActive(show.id);
       return;
     }
@@ -191,6 +218,25 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
     } else {
       store.trackShowOnly(show.id);
     }
+  }
+
+  function startRewatch() {
+    const start = buildRewatchStart(seasons);
+    if (!start) return;
+    store.startShowRewatch(show, start.episode, start.upcoming, start.allEpisodeIds);
+  }
+
+  function handleRewatchSelected() {
+    // "Not marked as complete" - i.e. the show is still airing, so new
+    // episodes will land mid-rewatch and queue at the end rather than
+    // interrupting it. Ended shows skip straight to starting the rewatch.
+    if (show.status !== "Ended") {
+      setStatusModalOpen(false);
+      setRewatchConfirmOpen(true);
+      return;
+    }
+    startRewatch();
+    setStatusModalOpen(false);
   }
 
   return (
@@ -349,6 +395,23 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
             store.unwatchSeason(season.showId, episodeIds);
           }
           setRewatchOpen(false);
+        }}
+      />
+      <ShowRewatchModal
+        open={statusModalOpen}
+        onClose={() => setStatusModalOpen(false)}
+        onMarkNotWatched={() => {
+          store.removeShowFromActive(show.id);
+          setStatusModalOpen(false);
+        }}
+        onRewatch={handleRewatchSelected}
+      />
+      <RewatchStartConfirmModal
+        open={rewatchConfirmOpen}
+        onCancel={() => setRewatchConfirmOpen(false)}
+        onConfirm={() => {
+          startRewatch();
+          setRewatchConfirmOpen(false);
         }}
       />
     </>

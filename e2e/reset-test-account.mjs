@@ -101,9 +101,13 @@ export async function resetTestAccount() {
       if (insertError) throw new Error(`Failed to seed watched_episodes for ${key}: ${insertError.message}`);
     }
 
+    // rewatch_started_at reset to null too - a test that starts a rewatch
+    // (see e2e/regressions/show-level-rewatch.spec.ts) and fails partway
+    // through its own cleanup would otherwise leave a stale boundary behind,
+    // silently affecting how future runs' watched_episodes rows classify.
     const { error: trackError } = await supabase
       .from("tracked_shows")
-      .upsert({ user_id: userId, show_id: showId, removed_at: null }, { onConflict: "user_id,show_id" });
+      .upsert({ user_id: userId, show_id: showId, removed_at: null, rewatch_started_at: null }, { onConflict: "user_id,show_id" });
     if (trackError) throw new Error(`Failed to re-track ${key}: ${trackError.message}`);
 
     console.log(`${key}: reset to ${watchedIds.length}/${episodes.length} watched, tracked.`);

@@ -48,6 +48,7 @@ function source(overrides: Partial<EpisodeWatchSource> = {}): EpisodeWatchSource
     findLocalOverride: () => null,
     findLiveCard: () => null,
     findQueuedEpisode: () => null,
+    findRewatchStartedAt: () => null,
     sections: { watched: [] },
     ...overrides,
   };
@@ -56,7 +57,7 @@ function source(overrides: Partial<EpisodeWatchSource> = {}): EpisodeWatchSource
 describe("resolveEpisodeWatched", () => {
   it("is watched when the store's watched section has it", () => {
     const e = episode(1, { watched: false });
-    const store = source({ findWatchedIndex: (id) => (id === 1 ? 0 : null) });
+    const store = source({ findWatchedIndex: (id) => (id === 1 ? 0 : null), sections: { watched: [{ watchCount: 1 }] } });
     expect(resolveEpisodeWatched(e, store)).toBe(true);
   });
 
@@ -76,6 +77,30 @@ describe("resolveEpisodeWatched", () => {
     const e = episode(1, { watched: true });
     expect(resolveEpisodeWatched(e, source())).toBe(true);
   });
+
+  it("ignores a watched-section entry that predates an active rewatch, falling back to the fresh static flag", () => {
+    // The Watched section is permanent history, so a pre-rewatch watch stays
+    // in sections.watched even after the show's rewatch starts - it
+    // shouldn't count as watched for this cycle. episode.watched (from
+    // getSeasons' own boundary-filtered query) already correctly reads false.
+    const e = episode(1, { watched: false });
+    const store = source({
+      findWatchedIndex: (id) => (id === 1 ? 0 : null),
+      findRewatchStartedAt: (showId) => (showId === 1 ? daysAgo(1) : null),
+      sections: { watched: [{ watchCount: 1, watchedAt: daysAgo(5) }] },
+    });
+    expect(resolveEpisodeWatched(e, store)).toBe(false);
+  });
+
+  it("still counts a watched-section entry from on/after the rewatch boundary", () => {
+    const e = episode(1, { watched: false });
+    const store = source({
+      findWatchedIndex: (id) => (id === 1 ? 0 : null),
+      findRewatchStartedAt: (showId) => (showId === 1 ? daysAgo(5) : null),
+      sections: { watched: [{ watchCount: 1, watchedAt: daysAgo(1) }] },
+    });
+    expect(resolveEpisodeWatched(e, store)).toBe(true);
+  });
 });
 
 describe("resolveEpisodeWatchCount", () => {
@@ -83,6 +108,16 @@ describe("resolveEpisodeWatchCount", () => {
     const e = episode(1, { watchCount: 1 });
     const store = source({ findWatchedIndex: () => 0, sections: { watched: [{ watchCount: 5 }] } });
     expect(resolveEpisodeWatchCount(e, store)).toBe(5);
+  });
+
+  it("ignores a watched-section entry that predates an active rewatch, falling back to the fresh static count", () => {
+    const e = episode(1, { watchCount: 0 });
+    const store = source({
+      findWatchedIndex: (id) => (id === 1 ? 0 : null),
+      findRewatchStartedAt: (showId) => (showId === 1 ? daysAgo(1) : null),
+      sections: { watched: [{ watchCount: 5, watchedAt: daysAgo(5) }] },
+    });
+    expect(resolveEpisodeWatchCount(e, store)).toBe(0);
   });
 
   it("defers to a local override's watch count when present", () => {

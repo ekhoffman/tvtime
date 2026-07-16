@@ -42,6 +42,18 @@ function latestWatchedAt(watched: WatchListCard[], showId: number): number {
     .reduce((max, c) => Math.max(max, c.watchedAt ? new Date(c.watchedAt).getTime() : -Infinity), -Infinity);
 }
 
+// The Watched section is permanent history (untouched by a rewatch, by
+// design), so a show's pre-rewatch watches are still sitting in `watched`
+// after its rewatch starts. Anything computed from "this show's watch
+// history" for feed-classification purposes (target section, NEW/PREMIERE
+// badge) needs to only consider entries from the current cycle - mirrors the
+// same boundary rule getLiveTrioSections/getSeasons apply server-side.
+function filterToActiveRewatchCycle(watched: WatchListCard[], showId: number, rewatchStartedAt: string | null): WatchListCard[] {
+  const showWatched = watched.filter((c) => c.show.id === showId);
+  if (rewatchStartedAt === null) return showWatched;
+  return showWatched.filter((c) => c.watchedAt !== undefined && c.watchedAt >= rewatchStartedAt);
+}
+
 // The shape of an unwatched "live" card - shared by every place that
 // constructs one (advanceEpisode, markSeasonWatchedInSections,
 // addToNotStartedSection, and the no-live-card restore branches of
@@ -141,12 +153,14 @@ function recomputeNewBadge(
   nextWatched: WatchListCard[],
   showId: number,
   restoredSeasonNumber: number,
-  restoredEpisodeNumber: number | null
+  restoredEpisodeNumber: number | null,
+  rewatchStartedAt: string | null
 ): WatchListCard["badge"] {
   if (restoredEpisodeNumber === 1) return "PREMIERE";
-  const maxWatchedSeasonNumber = nextWatched
-    .filter((c) => c.show.id === showId)
-    .reduce((max, c) => Math.max(max, c.episode.seasonNumber), -Infinity);
+  const maxWatchedSeasonNumber = filterToActiveRewatchCycle(nextWatched, showId, rewatchStartedAt).reduce(
+    (max, c) => Math.max(max, c.episode.seasonNumber),
+    -Infinity
+  );
   return restoredSeasonNumber > maxWatchedSeasonNumber ? "NEW" : null;
 }
 
@@ -158,10 +172,15 @@ function recomputeNewBadge(
 // either way for an already-established show: removing a watch might drop
 // its last activity outside the recency window, or might not, depending on
 // whatever watch history is left.
-function computeTargetSection(nextWatched: WatchListCard[], showId: number, currentEpisodeAirdate: string): SectionKey {
-  const hasWatchHistory = nextWatched.some((c) => c.show.id === showId);
-  if (!hasWatchHistory) return "notStarted";
-  return computeIsActive(currentEpisodeAirdate, latestWatchedAt(nextWatched, showId)) ? "watchNext" : "watchLater";
+function computeTargetSection(
+  nextWatched: WatchListCard[],
+  showId: number,
+  currentEpisodeAirdate: string,
+  rewatchStartedAt: string | null
+): SectionKey {
+  const relevant = filterToActiveRewatchCycle(nextWatched, showId, rewatchStartedAt);
+  if (relevant.length === 0) return "notStarted";
+  return computeIsActive(currentEpisodeAirdate, latestWatchedAt(relevant, showId)) ? "watchNext" : "watchLater";
 }
 
 // Places `updated` into `sections[key]` in place, then moves it to whichever
@@ -177,12 +196,13 @@ function relocateBetweenActiveSections(
   nextWatched: WatchListCard[],
   key: SectionKey,
   idx: number,
-  updated: WatchListCard
+  updated: WatchListCard,
+  rewatchStartedAt: string | null
 ): WatchListSections {
   const withUpdated = { ...sections, watched: nextWatched, [key]: sections[key].map((c, i) => (i === idx ? updated : c)) };
   if (key !== "watchNext" && key !== "watchLater") return withUpdated;
 
-  const targetKey = computeTargetSection(nextWatched, updated.show.id, updated.episode.airdate);
+  const targetKey = computeTargetSection(nextWatched, updated.show.id, updated.episode.airdate, rewatchStartedAt);
   const finalCard = targetKey === "notStarted" ? { ...updated, badge: null } : updated;
   if (targetKey === key) return withUpdated;
 
@@ -190,7 +210,11 @@ function relocateBetweenActiveSections(
   return { ...withUpdated, [key]: fromList, [targetKey]: [finalCard, ...withUpdated[targetKey]] };
 }
 
-export function unwatchEpisode(sections: WatchListSections, watchedIndex: number): WatchListSections {
+export function unwatchEpisode(
+  sections: WatchListSections,
+  watchedIndex: number,
+  rewatchStartedAt: string | null = null
+): WatchListSections {
   const entry = sections.watched[watchedIndex];
   const nextWatched = sections.watched.filter((_, i) => i !== watchedIndex);
 
@@ -205,7 +229,7 @@ export function unwatchEpisode(sections: WatchListSections, watchedIndex: number
       // untouched since it was never the one that got watched.
       const requeued = [...existing.upcomingEpisodes, entry.episode].sort(compareEpisodeOrder);
       const updated: WatchListCard = { ...existing, upcomingEpisodes: requeued };
-      return relocateBetweenActiveSections(sections, nextWatched, key, idx, updated);
+      return relocateBetweenActiveSections(sections, nextWatched, key, idx, updated, rewatchStartedAt);
     }
 
     const rewound: WatchListCard = {
@@ -214,17 +238,17 @@ export function unwatchEpisode(sections: WatchListSections, watchedIndex: number
       upcomingEpisodes: [existing.episode, ...existing.upcomingEpisodes],
       watched: false,
       watchCount: 1,
-      badge: recomputeNewBadge(nextWatched, entry.show.id, entry.episode.seasonNumber, entry.episode.episodeNumber),
+      badge: recomputeNewBadge(nextWatched, entry.show.id, entry.episode.seasonNumber, entry.episode.episodeNumber, rewatchStartedAt),
     };
-    return relocateBetweenActiveSections(sections, nextWatched, key, idx, rewound);
+    return relocateBetweenActiveSections(sections, nextWatched, key, idx, rewound, rewatchStartedAt);
   }
 
   // No live card for this show anywhere (it was fully caught up).
-  const targetKey = computeTargetSection(nextWatched, entry.show.id, entry.episode.airdate);
+  const targetKey = computeTargetSection(nextWatched, entry.show.id, entry.episode.airdate, rewatchStartedAt);
   const badge =
     targetKey === "notStarted"
       ? null
-      : recomputeNewBadge(nextWatched, entry.show.id, entry.episode.seasonNumber, entry.episode.episodeNumber);
+      : recomputeNewBadge(nextWatched, entry.show.id, entry.episode.seasonNumber, entry.episode.episodeNumber, rewatchStartedAt);
   const restored = makeLiveCard(entry.show, entry.episode, [], badge);
   return { ...sections, watched: nextWatched, [targetKey]: [restored, ...sections[targetKey]] };
 }
@@ -307,7 +331,8 @@ export function markSeasonWatchedInSections(
 export function unwatchSeasonInSections(
   sections: WatchListSections,
   showId: number,
-  episodeIds: Set<number>
+  episodeIds: Set<number>,
+  rewatchStartedAt: string | null = null
 ): WatchListSections {
   const toRestore = sections.watched.filter((c) => c.show.id === showId && episodeIds.has(c.episode.id));
   if (toRestore.length === 0) return sections;
@@ -321,11 +346,11 @@ export function unwatchSeasonInSections(
     const existing = sections[key][idx];
     const merged = [...episodesToRequeue, ...existing.upcomingEpisodes].sort(compareEpisodeOrder);
     const updated: WatchListCard = { ...existing, upcomingEpisodes: merged };
-    return relocateBetweenActiveSections(sections, nextWatched, key, idx, updated);
+    return relocateBetweenActiveSections(sections, nextWatched, key, idx, updated, rewatchStartedAt);
   }
 
   const [first, ...rest] = episodesToRequeue;
-  const targetKey = computeTargetSection(nextWatched, showId, first.airdate);
+  const targetKey = computeTargetSection(nextWatched, showId, first.airdate, rewatchStartedAt);
   const restored = makeLiveCard(toRestore[0].show, first, rest);
   return { ...sections, watched: nextWatched, [targetKey]: [restored, ...sections[targetKey]] };
 }
