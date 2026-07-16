@@ -138,7 +138,7 @@ The prototype is organized as horizontally-scrolling "turns," each a labeled row
 - Header: back button + "Settings" title (26px/900).
 - **Account** group (rounded 18px card, divided rows): Email (label + value), "Change Password" (label + chevron), "Sign Out" (colored `#e0663f`, a fixed warm red-orange - not theme accent, since it's a destructive/exit action).
 - **Appearance** group: 3-way segmented control, System / Light / Dark, active segment gets accent fill.
-- **Coming Soon** group, at 0.55 opacity to read as disabled: "Import History" and "Streaming Services" rows (plain label, no chevron, no "Soon" badge - the reduced opacity communicates unavailability on its own).
+- **Coming Soon** group, at 0.55 opacity to read as disabled: "Streaming Services" row (plain label, no chevron, no "Soon" badge - the reduced opacity communicates unavailability on its own).
 
 ### 7. Login
 **Purpose:** email/password sign-in.
