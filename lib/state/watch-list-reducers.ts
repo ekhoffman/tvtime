@@ -127,16 +127,23 @@ export function advanceEpisode(sections: WatchListSections, section: SectionKey,
 // out of order and just needs to go back into the queue (sorted back into
 // place); only if it airs *before* (i.e. it truly was the frontier) does the
 // current episode get pushed back into the queue and replaced by the entry.
-// Recomputes the NEW badge the same way getWatchListSections does (the
-// restored episode's season number is ahead of anything ever watched for
-// this show) - the entry being restored may well have been the season
-// premiere that earned it in the first place, and simply nulling it (as
-// unwatchEpisode used to, unconditionally) left a since-unwatched premiere
-// with no badge until the next full reload recomputed it. LATEST can't be
-// recovered the same way - it also depends on the show's Running/Ended
-// status, which isn't part of the client's cached ShowSummary - so that case
-// still falls back to no badge until the next reload.
-function recomputeNewBadge(nextWatched: WatchListCard[], showId: number, restoredSeasonNumber: number): WatchListCard["badge"] {
+// Recomputes the NEW/PREMIERE badge the same way getWatchListSections does
+// (episode number 1 for a true season/series premiere, else season number
+// ahead of anything ever watched for this show) - the entry being restored
+// may well have been the premiere that earned it in the first place, and
+// simply nulling it (as unwatchEpisode used to, unconditionally) left a
+// since-unwatched premiere with no badge until the next full reload
+// recomputed it. LATEST can't be recovered the same way - it also depends on
+// the show's Running/Ended status, which isn't part of the client's cached
+// ShowSummary - so that case still falls back to no badge until the next
+// reload.
+function recomputeNewBadge(
+  nextWatched: WatchListCard[],
+  showId: number,
+  restoredSeasonNumber: number,
+  restoredEpisodeNumber: number | null
+): WatchListCard["badge"] {
+  if (restoredEpisodeNumber === 1) return "PREMIERE";
   const maxWatchedSeasonNumber = nextWatched
     .filter((c) => c.show.id === showId)
     .reduce((max, c) => Math.max(max, c.episode.seasonNumber), -Infinity);
@@ -207,14 +214,17 @@ export function unwatchEpisode(sections: WatchListSections, watchedIndex: number
       upcomingEpisodes: [existing.episode, ...existing.upcomingEpisodes],
       watched: false,
       watchCount: 1,
-      badge: recomputeNewBadge(nextWatched, entry.show.id, entry.episode.seasonNumber),
+      badge: recomputeNewBadge(nextWatched, entry.show.id, entry.episode.seasonNumber, entry.episode.episodeNumber),
     };
     return relocateBetweenActiveSections(sections, nextWatched, key, idx, rewound);
   }
 
   // No live card for this show anywhere (it was fully caught up).
   const targetKey = computeTargetSection(nextWatched, entry.show.id, entry.episode.airdate);
-  const badge = targetKey === "notStarted" ? null : recomputeNewBadge(nextWatched, entry.show.id, entry.episode.seasonNumber);
+  const badge =
+    targetKey === "notStarted"
+      ? null
+      : recomputeNewBadge(nextWatched, entry.show.id, entry.episode.seasonNumber, entry.episode.episodeNumber);
   const restored = makeLiveCard(entry.show, entry.episode, [], badge);
   return { ...sections, watched: nextWatched, [targetKey]: [restored, ...sections[targetKey]] };
 }

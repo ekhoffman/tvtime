@@ -153,21 +153,55 @@ describe("unwatchEpisode", () => {
     expect(result.watchNext[0].upcomingEpisodes.map((e) => e.id)).toEqual([3]);
   });
 
-  it("restores the NEW badge when the unwatched entry was a season premiere", () => {
-    // A season 2 episode already watched, then a season 3 premiere watched
-    // and immediately unwatched - the restored card should get its NEW badge
-    // back rather than staying null until the next full reload.
+  it("restores the NEW badge when the unwatched entry is ahead of watch history but isn't episode 1", () => {
+    // A season 2 episode already watched, then a season 3 episode 2 (the
+    // premiere, episode 1, was skipped) watched and immediately unwatched -
+    // the restored card should get its NEW badge back rather than staying
+    // null until the next full reload. Not episode 1, so PREMIERE shouldn't
+    // apply here - that's covered separately below.
     const s2 = episode(1, 2, 1, daysAgo(200));
-    const s3Premiere = episode(2, 3, 1, daysAgo(8));
+    const s3e2 = episode(2, 3, 2, daysAgo(8));
     const alreadyWatched = { ...card(s2), watched: true };
-    const justUnwatched = { ...card(s3Premiere), watched: true };
-    const liveCard = card(episode(3, 3, 2, daysAgo(1))); // next queued episode, now stale
+    const justUnwatched = { ...card(s3e2), watched: true };
+    const liveCard = card(episode(3, 3, 3, daysAgo(1))); // next queued episode, now stale
     const sections = { ...emptySections(), watched: [alreadyWatched, justUnwatched], watchNext: [liveCard] };
 
     const result = unwatchEpisode(sections, 1);
 
     expect(result.watchNext[0].episode.id).toBe(2);
     expect(result.watchNext[0].badge).toBe("NEW");
+  });
+
+  it("awards a PREMIERE badge instead of NEW when the restored entry is episode 1 of its season", () => {
+    // Same season-premiere setup as above, but since s3Premiere is literally
+    // episode 1, it should win the more specific PREMIERE badge rather than
+    // the season-number-based NEW fallback.
+    const s2 = episode(1, 2, 1, daysAgo(200));
+    const s3Premiere = episode(2, 3, 1, daysAgo(8));
+    const alreadyWatched = { ...card(s2), watched: true };
+    const justUnwatched = { ...card(s3Premiere), watched: true };
+    const liveCard = card(episode(3, 3, 2, daysAgo(1)));
+    const sections = { ...emptySections(), watched: [alreadyWatched, justUnwatched], watchNext: [liveCard] };
+
+    const result = unwatchEpisode(sections, 1);
+
+    expect(result.watchNext[0].badge).toBe("PREMIERE");
+  });
+
+  it("awards a PREMIERE badge for episode 1 even when it isn't ahead of the show's watch history", () => {
+    // Restoring season 1 episode 1 while a later season is already watched -
+    // not "ahead" by the NEW badge's season-number rule, but still episode 1,
+    // so PREMIERE should still apply.
+    const s2 = episode(1, 2, 1, daysAgo(200));
+    const s1Premiere = episode(2, 1, 1, daysAgo(8));
+    const alreadyWatched = { ...card(s2), watched: true };
+    const justUnwatched = { ...card(s1Premiere), watched: true };
+    const liveCard = card(episode(3, 1, 2, daysAgo(1)));
+    const sections = { ...emptySections(), watched: [alreadyWatched, justUnwatched], watchNext: [liveCard] };
+
+    const result = unwatchEpisode(sections, 1);
+
+    expect(result.watchNext[0].badge).toBe("PREMIERE");
   });
 
   it("doesn't award a NEW badge when the unwatched entry isn't ahead of watch history", () => {

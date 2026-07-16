@@ -330,8 +330,9 @@ export async function getLiveTrioSections(
     const lastWatchedAt = watchedEpisodes.reduce((max, e) => Math.max(max, new Date(e.watched!.watched_at).getTime()), -Infinity);
     const maxWatchedSeasonNumber = watchedEpisodes.reduce((max, e) => Math.max(max, e.episode.seasonNumber), -Infinity);
 
-    let badge: "LATEST" | "NEW" | null = null;
-    if (current.seasonNumber > maxWatchedSeasonNumber) badge = "NEW";
+    let badge: "LATEST" | "NEW" | "PREMIERE" | null = null;
+    if (current.episodeNumber === 1) badge = "PREMIERE";
+    else if (current.seasonNumber > maxWatchedSeasonNumber) badge = "NEW";
     else if (upcoming.length === 0 && showRow.status === "Running") badge = "LATEST";
 
     const card: WatchListCard = { show, episode: current, watched: false, watchCount: 1, upcomingEpisodes: upcoming, badge };
@@ -345,12 +346,13 @@ export async function getLiveTrioSections(
     const airedAt = current.airdate ? new Date(current.airdate).getTime() : 0;
     const recentlyAired = current.airdate !== "" && now - airedAt <= recencyWindowMs;
     const isActive = now - lastWatchedAt <= recencyWindowMs || recentlyAired;
-    // A true season/series premiere (the NEW badge) gets spotlighted at the
-    // top of Watch Next for a few weeks, separate from - and much narrower
-    // than - the "isActive" hiatus-revival exception above: an ordinary new
-    // episode of a show already mid-season (no badge) never spotlights, it
-    // just sorts by lastWatchedAt like everything else.
-    const isRecentPremiere = badge === "NEW" && now - airedAt <= premiereSpotlightWindowMs;
+    // A true season/series premiere (the PREMIERE badge, or NEW as a
+    // fallback when the episode numbering doesn't start at 1) gets
+    // spotlighted at the top of Watch Next for a few weeks, separate from -
+    // and much narrower than - the "isActive" hiatus-revival exception
+    // above: an ordinary new episode of a show already mid-season (no badge)
+    // never spotlights, it just sorts by lastWatchedAt like everything else.
+    const isRecentPremiere = (badge === "PREMIERE" || badge === "NEW") && now - airedAt <= premiereSpotlightWindowMs;
     (isActive ? activeCards : laterCards).push({ card, lastWatchedAt, isRecentPremiere, airedAt });
   }
 

@@ -86,7 +86,7 @@ export type WatchListCard = {
   watchCount: number;
   /** remaining unwatched episodes for this show, in order, after `episode` */
   upcomingEpisodes: Episode[];
-  badge?: "LATEST" | "NEW" | null;
+  badge?: "LATEST" | "NEW" | "PREMIERE" | null;
   /** ISO timestamp of the most recent watch this card represents - only
    *  meaningful for entries in WatchListSections.watched (live cards don't
    *  need it). Lets the client-side reducers recompute whether a show
