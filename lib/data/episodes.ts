@@ -1,5 +1,6 @@
 import type { EpisodeDetail } from "@/lib/data/types";
 import { createClient } from "@/lib/supabase/client";
+import { toOriginalTvMazeImage } from "@/lib/tvmaze/image";
 
 // Module-level, session-lifetime cache keyed by user+episode - lets the
 // Episode Sheet show a prefetched neighbor instantly (see
@@ -25,9 +26,15 @@ export function getCachedEpisodeDetail(episodeId: number, userId: string): Episo
 // download only on navigation.
 export function prefetchEpisodeDetail(episodeId: number, userId: string): void {
   getEpisodeDetail(episodeId, userId).then((detail) => {
-    if (detail?.imageUrl && !warmedImageUrls.has(detail.imageUrl)) {
-      warmedImageUrls.add(detail.imageUrl);
-      new Image().src = detail.imageUrl;
+    if (!detail?.imageUrl) return;
+    // Warm the same full-resolution URL EpisodeSheetContent actually renders
+    // (see toOriginalTvMazeImage) - warming the cached medium URL instead
+    // would leave the browser's image cache cold for what's really
+    // requested on navigation, defeating the point of prefetching.
+    const url = toOriginalTvMazeImage(detail.imageUrl);
+    if (!warmedImageUrls.has(url)) {
+      warmedImageUrls.add(url);
+      new Image().src = url;
     }
   });
 }

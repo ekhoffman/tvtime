@@ -12,6 +12,7 @@ import { useEpisodeSwipeNav } from "./useEpisodeSwipeNav";
 import { episodeCode } from "@/lib/format";
 import { getAdjacentEpisodeIds } from "@/lib/data/episode-utils";
 import { getSeasons, getShowDetail } from "@/lib/data/shows";
+import { toOriginalTvMazeImage } from "@/lib/tvmaze/image";
 import { findResumePoint, resolveEpisodeWatchCount, resolveEpisodeWatched, useWatchListStore } from "@/lib/state/WatchListStore";
 import { useMarkEpisodeWatched } from "@/lib/state/useMarkEpisodeWatched";
 import { useStartWatchingConfirm } from "@/lib/state/useStartWatchingConfirm";
@@ -123,7 +124,13 @@ export function EpisodeSheetContent({
 
       <div className="relative h-[220px] shrink-0">
         <Poster
-          src={episode.imageUrl}
+          // Cached image_url is TVMaze's "medium" size (kept small for fast
+          // thumbnail loads elsewhere - see EpisodeRow) - it's too low-res to
+          // stretch across this much bigger hero image, so request the
+          // full-resolution version instead, falling back to the cached URL
+          // itself if TVMaze doesn't have that size for this particular still.
+          src={episode.imageUrl && toOriginalTvMazeImage(episode.imageUrl)}
+          fallbackSrc={episode.imageUrl}
           alt={episode.name}
           label="EPISODE STILL"
           className="h-full w-full"

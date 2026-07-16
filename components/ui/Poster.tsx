@@ -9,6 +9,7 @@ import { PosterPlaceholder } from "./PosterPlaceholder";
 // size is already fetched at cache time, see lib/data/shows.ts).
 export function Poster({
   src,
+  fallbackSrc,
   alt,
   label,
   tileSize,
@@ -17,6 +18,11 @@ export function Poster({
   showLoadingState = false,
 }: {
   src?: string;
+  /** Swapped in if `src` fails to load (e.g. the Episode Sheet passing a
+   *  derived full-resolution URL - see lib/tvmaze/image.ts - falls back to
+   *  the known-good cached URL it was derived from if TVMaze doesn't
+   *  actually have that size for this particular image). */
+  fallbackSrc?: string;
   alt: string;
   label?: string;
   tileSize?: number;
@@ -35,8 +41,15 @@ export function Poster({
   showLoadingState?: boolean;
 }) {
   const [loaded, setLoaded] = useState(false);
+  // Tracks which `src` value has already failed, so a fallback only kicks in
+  // after a real error and clears itself the moment `src` moves on to a
+  // different image (e.g. swiping to another episode) rather than sticking
+  // forever.
+  const [failedSrc, setFailedSrc] = useState<string | undefined>(undefined);
 
   if (!src) return <PosterPlaceholder label={label} tileSize={tileSize} className={className} />;
+
+  const resolvedSrc = src === failedSrc && fallbackSrc ? fallbackSrc : src;
 
   return (
     <div className={`relative shrink-0 overflow-hidden ${className}`}>
@@ -48,12 +61,15 @@ export function Poster({
         // cleared) for as long as the new image takes to download, which
         // reads as "wrong photo" once showLoadingState callers have already
         // swapped surrounding text (name/airdate/etc) to the new episode.
-        key={src}
-        src={src}
+        key={resolvedSrc}
+        src={resolvedSrc}
         alt={alt}
         loading={priority ? "eager" : "lazy"}
         fetchPriority={priority ? "high" : "auto"}
         onLoad={() => setLoaded(true)}
+        onError={() => {
+          if (fallbackSrc && resolvedSrc !== fallbackSrc) setFailedSrc(src);
+        }}
         className={`absolute inset-0 h-full w-full object-cover ${showLoadingState && !loaded ? "opacity-0" : "opacity-100"}`}
       />
     </div>
