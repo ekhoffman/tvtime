@@ -94,7 +94,7 @@ Rough Postgres schema. RLS policies isolate per-user tables (`tracked_shows`, `w
 - `show_id` (int, FK - shows.id)
 - `added_at` (timestamptz)
 - `removed_at` (timestamptz, nullable - soft-delete to preserve watch history on re-add)
-- `rewatch_active` (bool, default false - phase 2, show-level rewatch)
+- `rewatch_started_at` (timestamptz, nullable - non-null means the show is currently mid-rewatch, starting at this instant; see 5.1 rewatch behavior)
 - UNIQUE (`user_id`, `show_id`)
 
 **`watched_episodes`**
@@ -168,6 +168,7 @@ A vertical scrolling feed of episode cards, segmented into three sections top-to
 - Special badges when relevant:
   - **`LATEST`** - this is the most recently aired episode for a currently-running show (user is caught up).
   - **`NEW`** - a whole new season has dropped since the last watched episode.
+  - **`PREMIERE`** - the next unwatched episode is a season or series premiere (episode 1), taking priority over `NEW`/`LATEST`.
 
 #### Section: **Watch Later**
 - Shows the user has watched at least one episode of, but not within the recency window.
@@ -190,7 +191,7 @@ A vertical scrolling feed of episode cards, segmented into three sections top-to
 ### Interactions on the Watched card
 
 1. **Tap checkmark (filled)** - opens a modal with two options:
-   - **Rewatched** - increments `watch_count`. Badge updates to `x2` (or `x3`, etc.). Card stays in place. (Exception, phase 2: if `rewatch_active` is true on the show, this also advances the feed - see 5.1 rewatch behavior.)
+   - **Rewatched** - increments `watch_count`. Badge updates to `x2` (or `x3`, etc.). Card stays in place. (Exception: if the show has an active `rewatch_started_at` boundary, this also advances the feed - see 5.1 rewatch behavior.)
    - **Mark Unwatched** - clears the watched record. Card animates back out of Watched section into the appropriate Watch Next / Watch Later position.
 
 ### Empty state
@@ -252,7 +253,7 @@ Full-page view with:
 - **Meta line**: `X seasons - Status - Network` (e.g. 1 season - Ended - Peacock).
 - **Small checkmark overlay** on bottom-right of the header image - marks the entire show as watched (same rewatch modal on second tap). This replaces TV Time's easily-missed All Episodes checkmark.
 - **Tabs**: `ABOUT` | `EPISODES`.
-- **Tappable status badge** (`Watching` / `Add to My Shows`) - adds or removes the show from the user's tracked list.
+- **Tappable status badge** (`Watching` / `Add to My Shows`) - adds or removes the show from the user's tracked list. Once fully caught up (all aired episodes watched), the badge reads `Watched` and tapping it opens a modal with **Mark as Not Watched** or **Re-watching** instead of untracking immediately - see `rewatch_started_at` in the schema above.
 - **Overflow menu** (`---`, top right):
   - **Remove show** - soft-removes; watch history is preserved for potential re-add.
 
@@ -347,10 +348,13 @@ Accessible from a small gear icon (placement TBD in implementation - probably na
 Deferred features, roughly prioritized:
 
 1. **Discover feature** - replaces the Not Started section of Watch List. Combines search, unwatched-tracked filter, and recommendations (random shuffle, based on recent watching, or with quick input prompts).
-2. **Show-level rewatch mode** - only offered once a show is fully caught up (all aired episodes watched). Tapping the Watching/Watched status badge on Show Detail opens a modal (parallel to the existing per-episode rewatch/mark-unwatched modal) with two options: **Mark as Not Watched** or **Re-watching**. Selecting Re-watching while the show isn't yet marked complete asks for confirmation first, noting concisely that new episodes will queue in air order at the end of the current rewatch. Choosing Re-watching resurfaces all episodes into the Watch List feed for tracked re-progression, same as a first watch.
-3. **Where to Watch** - streaming provider deep-links on Show Detail and Episode Bottom Sheet, filtered by the user's configured streaming subscriptions in Settings.
-4. **Watched-section reset-on-return** - "Show more" expansion of the Watch List's Watched section should collapse back to the initial page size only when actually leaving and returning to the Watch List view (navigating to another tab and back). Tapping the "Watch List" title to jump back to the home scroll position while already on the tab is a distinct action - it should return to that position without collapsing the expansion, since the user never actually left the view.
-5. **PREMIERE badge** - a distinct badge (alongside the existing LATEST/NEW) for a season/series premiere, e.g. Silo S03E01 dropping - not currently modeled; today it would just show as NEW (season number increased since last watched) if the show was previously watched, or nothing distinguishing at all for a true series premiere.
+2. **Where to Watch** - streaming provider deep-links on Show Detail and Episode Bottom Sheet, filtered by the user's configured streaming subscriptions in Settings.
+3. **Watched-section reset-on-return** - "Show more" expansion of the Watch List's Watched section should collapse back to the initial page size only when actually leaving and returning to the Watch List view (navigating to another tab and back). Tapping the "Watch List" title to jump back to the home scroll position while already on the tab is a distinct action - it should return to that position without collapsing the expansion, since the user never actually left the view.
+4. **Stats/insights view** - aggregate watch stats (shows completed, episodes/hours watched, etc.).
+5. **New-episode notifications** - surface when tracked shows have new episodes airing.
+6. **Offline support** - the PWA shell installs, but there's no real offline data strategy (cached reads, queued writes) yet.
+
+Shipped since this list was last trimmed: **Show-level rewatch mode** (`rewatch_started_at`, see the schema and 5.3 above) and the **`PREMIERE` badge** (see 5.1 above).
 
 ---
 
