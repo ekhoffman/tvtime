@@ -63,6 +63,33 @@ const OverflowIcon = () => (
   </svg>
 );
 
+// The one piece of markup genuinely copy-pasted between the hero and the
+// collapsed bar (everything else - ShowStatusBadge, Checkmark, ProgressBar,
+// ShowTabs - was already a shared component call with different props, not
+// duplicated JSX). Deliberately just this and OverflowButton below, not a
+// merge of the two blocks themselves - see docs/collapsed-header-notes.md for
+// why that structure (fixed positioning + visibility, not a single toggled
+// tree) is the hard-won fix, not an accident to clean up.
+function BackButton({ size, className }: { size: number; className?: string }) {
+  return (
+    <Link to="/" aria-label="Back" className={className}>
+      <CircleIconButton size={size} background="var(--color-accent)">
+        <BackIcon />
+      </CircleIconButton>
+    </Link>
+  );
+}
+
+function OverflowButton({ size, onClick, className }: { size: number; onClick: () => void; className?: string }) {
+  return (
+    <button type="button" aria-label="More options" onClick={onClick} className={className}>
+      <CircleIconButton size={size} background="var(--color-accent)">
+        <OverflowIcon />
+      </CircleIconButton>
+    </button>
+  );
+}
+
 export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -173,24 +200,11 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           two-phase design, pure CSS with no JS/observer involved. At scroll
           position 0 this renders in the same visual spot the old absolute-inside-
           the-hero version did, so there's no visible change at initial load. */}
-      <Link to="/" aria-label="Back" className="fixed left-5 top-5 z-30">
-        <CircleIconButton size={34} background="var(--color-accent)">
-          <BackIcon />
-        </CircleIconButton>
-      </Link>
+      <BackButton size={34} className="fixed left-5 top-5 z-30" />
       {/* Nothing to act on for a show that was never tracked - hidden until there's
           actually something to remove. */}
       {tracked && (
-        <button
-          type="button"
-          aria-label="More options"
-          onClick={() => setMenuOpen(true)}
-          className="fixed right-5 top-5 z-30"
-        >
-          <CircleIconButton size={34} background="var(--color-accent)">
-            <OverflowIcon />
-          </CircleIconButton>
-        </button>
+        <OverflowButton size={34} onClick={() => setMenuOpen(true)} className="fixed right-5 top-5 z-30" />
       )}
 
       {/* `visibility: hidden` (not `display: none`) once collapsed - this keeps the
@@ -295,11 +309,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
 
         <div className="mt-2 flex items-center gap-1.5">
           <div className="flex w-[55px] shrink-0 justify-start">
-            <Link to="/" aria-label="Back">
-              <CircleIconButton size={26} background="var(--color-accent)">
-                <BackIcon />
-              </CircleIconButton>
-            </Link>
+            <BackButton size={26} />
           </div>
           <div className="flex-1" />
           <span className="max-w-[160px] truncate text-[15px] font-extrabold" style={{ color: "var(--color-text-primary)" }}>
@@ -308,13 +318,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           <div className="flex-1" />
           <div className="flex w-[55px] shrink-0 justify-end gap-[7px]">
             {isEpisodesTab && <Checkmark filled={watchedAll} size={26} onClick={handleShowCheckmark} label={`Mark ${show.name} watched`} />}
-            {tracked && (
-              <button type="button" aria-label="More options" onClick={() => setMenuOpen(true)}>
-                <CircleIconButton size={24} background="var(--color-accent)">
-                  <OverflowIcon />
-                </CircleIconButton>
-              </button>
-            )}
+            {tracked && <OverflowButton size={24} onClick={() => setMenuOpen(true)} />}
           </div>
         </div>
 
