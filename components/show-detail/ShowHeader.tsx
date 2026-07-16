@@ -200,7 +200,15 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           own shorter height yet) stayed visible underneath it, showing a
           duplicate-looking second ABOUT/EPISODES row until the rest of this
           block finished scrolling away on its own. */}
-      <div style={{ visibility: collapsed ? "hidden" : "visible" }}>
+      {/* data-testid: this block and the fixed collapsed bar below render
+          duplicate-content copies of the same badge/back-link/tabs (see this
+          comment's own header for why) - CSS visibility:hidden removes an
+          element from the accessibility tree, so an aria-role/name selector
+          alone silently starts resolving to whichever copy is currently
+          visible instead of a specific one once this toggles. Needed for
+          e2e/regressions/show-header-collapse.spec.ts to reliably target
+          this copy regardless of scroll/collapsed state. */}
+      <div data-testid="show-header-hero" style={{ visibility: collapsed ? "hidden" : "visible" }}>
         <div className="relative h-[220px] shrink-0 overflow-hidden">
           {show.posterUrl || show.backdropUrl ? (
             <>
@@ -273,6 +281,7 @@ export function ShowHeader({ show, seasons }: { show: Show; seasons: Season[] })
           that can visually collide with anything. Covers the phase-1 buttons
           (z-40 vs their z-30) once engaged. */}
       <div
+        data-testid="show-header-collapsed-bar"
         className="fixed left-0 right-0 top-0 z-40 px-5 pb-3.5 pt-5"
         style={{
           background: "var(--color-bg)",

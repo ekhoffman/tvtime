@@ -20,6 +20,15 @@ See `tv-tracker-prd.md` for the full product spec, `design/` for design referenc
 
 ## Test account
 
-`.env.test` (gitignored, not committed) holds `TEST_USER_EMAIL`/`TEST_USER_PASSWORD` for a dedicated Supabase auth user (`playwright-test@tvtimetravel.dev`) used for live/browser verification and future Playwright tests. It's a real row in the production `auth.users`/`auth.identities` tables (there's no separate staging project), created directly via SQL (`crypt()`/`gen_salt('bf')` against `auth.users`, plus a matching `auth.identities` row) rather than the signup flow, so it starts pre-confirmed with no inbox needed.
+`.env.test` (gitignored, not committed) holds `TEST_USER_EMAIL`/`TEST_USER_PASSWORD` for a dedicated Supabase auth user (`playwright-test@tvtimetravel.dev`) used for live/browser verification and the Playwright suite below. It's a real row in the production `auth.users`/`auth.identities` tables (there's no separate staging project), created directly via SQL (`crypt()`/`gen_salt('bf')` against `auth.users`, plus a matching `auth.identities` row) rather than the signup flow, so it starts pre-confirmed with no inbox needed.
 
-It's seeded with `tracked_shows`/`watched_episodes` rows against a few real, already-cached shows (Hacks, The Pitt, Silo - picked for enough seasons/episodes to give a Show Detail page real scroll height) at roughly 50% watched each - synthetic progress, not copied from any real user's account. If this data ever needs resetting or extending (e.g. a Playwright suite wants a specific state), regenerate it with SQL against those two tables keyed on this user's id rather than hand-editing through the UI.
+It's seeded with `tracked_shows`/`watched_episodes` rows against a few real, already-cached shows (Hacks, The Pitt, Silo - picked for enough seasons/episodes to give a Show Detail page real scroll height) at roughly 50% watched each - synthetic progress, not copied from any real user's account. If this data ever needs resetting or extending, regenerate it with SQL against those two tables keyed on this user's id rather than hand-editing through the UI.
+
+## Playwright end-to-end tests (`e2e/`)
+
+`npm run test:e2e` (or `test:e2e:ui` for the interactive runner) runs against a real `npm run dev` server, logging in once via `e2e/global-setup.ts` (reusing the test account above) and reusing that session across every spec via `storageState`. Local only for now - no CI workflow runs this yet.
+
+- `e2e/*.spec.ts` cover standard user activity (auth, Watch List, Show Detail, Search, Episode Sheet).
+- `e2e/regressions/*.spec.ts` are regression tests for bugs that have already shipped once - e.g. `episode-image-quality.spec.ts` (issue #1) and `show-header-collapse.spec.ts` (issue #2, see `docs/collapsed-header-notes.md`). Add a new one here whenever a real bug gets fixed, rather than only fixing it and moving on.
+- Every mutating test (track/untrack, mark/unmark watched) undoes its own change at the end so the seeded baseline above never drifts - there's no reset script, so a test that leaves state dirty will affect every test run after it.
+- The in-app bug reporter hides itself in local dev (`import.meta.env.DEV`), so running against `npm run dev` (not a preview/prod build) means there's no risk of a test accidentally filing a real GitHub issue via its floating button.

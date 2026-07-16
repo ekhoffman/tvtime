@@ -11,4 +11,11 @@ export default defineConfig({
       "@": path.resolve(__dirname, "."),
     },
   },
+  test: {
+    // Vitest's default include glob also matches *.spec.ts, which would
+    // otherwise pick up e2e/'s Playwright specs and try to run them as plain
+    // Vitest tests (they import `test`/`expect` from @playwright/test, not a
+    // real test runner integration, and need a live browser + dev server).
+    exclude: ["**/node_modules/**", "**/dist/**", "e2e/**"],
+  },
 });
