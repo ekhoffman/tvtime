@@ -15,6 +15,16 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
     },
   },
+  {
+    // Runs directly under plain Node (imported by e2e/global-setup.ts, and
+    // runnable standalone via `npm run test:e2e:reset`), not bundled by Vite -
+    // needs Node globals unlike the rest of e2e/, which only ever runs
+    // through Playwright's own browser-context code.
+    files: ["e2e/reset-test-account.mjs"],
+    languageOptions: {
+      globals: { process: "readonly", console: "readonly" },
+    },
+  },
   globalIgnores([
     "dist/**",
     // Design reference files, not part of the app (see design/README.md):

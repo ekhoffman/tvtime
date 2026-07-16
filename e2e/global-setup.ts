@@ -1,4 +1,5 @@
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { config as loadEnv } from "dotenv";
 import { chromium, type FullConfig } from "@playwright/test";
 
@@ -20,6 +21,13 @@ export default async function globalSetup(config: FullConfig) {
   if (!email || !password) {
     throw new Error("TEST_USER_EMAIL/TEST_USER_PASSWORD not set - check .env.test at the repo root.");
   }
+
+  // Restores the seeded baseline before every run, regardless of whether the
+  // last run's own self-cleaning steps completed - see reset-test-account.mjs's
+  // header comment for why that can't always be trusted on its own. Run as a
+  // subprocess (not imported directly): Playwright transpiles this file to
+  // CommonJS, which can't import an ESM module that uses import.meta.
+  execFileSync("node", [path.resolve(__dirname, "reset-test-account.mjs")], { stdio: "inherit" });
 
   const browser = await chromium.launch();
   const page = await browser.newPage();

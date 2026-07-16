@@ -1,6 +1,6 @@
 {
   "name": "tvtime",
-  "version": "2.4.13",
+  "version": "2.4.14",
   "private": true,
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:reset": "node e2e/reset-test-account.mjs"
   },
   "dependencies": {
     "@fontsource/figtree": "^5.2.10",

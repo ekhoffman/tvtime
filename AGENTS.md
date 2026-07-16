@@ -30,5 +30,23 @@ It's seeded with `tracked_shows`/`watched_episodes` rows against a few real, alr
 
 - `e2e/*.spec.ts` cover standard user activity (auth, Watch List, Show Detail, Search, Episode Sheet).
 - `e2e/regressions/*.spec.ts` are regression tests for bugs that have already shipped once - e.g. `episode-image-quality.spec.ts` (issue #1) and `show-header-collapse.spec.ts` (issue #2, see `docs/collapsed-header-notes.md`). Add a new one here whenever a real bug gets fixed, rather than only fixing it and moving on.
-- Every mutating test (track/untrack, mark/unmark watched) undoes its own change at the end so the seeded baseline above never drifts - there's no reset script, so a test that leaves state dirty will affect every test run after it.
+- Every mutating test (track/untrack, mark/unmark watched) undoes its own change at the end so the seeded baseline above never drifts - but that alone isn't fully trustworthy (see below), so it's backstopped by a reset script.
 - The in-app bug reporter hides itself in local dev (`import.meta.env.DEV`), so running against `npm run dev` (not a preview/prod build) means there's no risk of a test accidentally filing a real GitHub issue via its floating button.
+
+### Resetting the test account (`e2e/reset-test-account.mjs`)
+
+WatchListStore's mutating actions persist to Supabase as fire-and-forget promises (the UI updates optimistically, without awaiting the write) - a self-cleaning test's last action can pass its own UI assertion and then have Playwright tear down the page before that write actually lands, silently leaving the seeded baseline dirty. This happened for real (twice, in one session) and had to be fixed by hand via direct SQL both times.
+
+`e2e/reset-test-account.mjs` restores the account to its documented baseline (Hacks/The Pitt/Silo at ~50% watched, nothing else tracked) - `npm run test:e2e:reset` runs it standalone, and `e2e/global-setup.ts` also runs it as a subprocess at the start of every `test:e2e` run, so a dirty account from a previous run never contaminates the next one.
+
+**Safety note:** this script signs in as the test account via the public anon key (`signInWithPassword`, exactly like the app and every Playwright test already do) - it deliberately never uses a service-role key. Every query it runs is therefore subject to Postgres Row-Level Security (`supabase/schema.sql`'s `tracked_shows`/`watched_episodes` policies are scoped to `auth.uid() = user_id`), so even a bug in the script that dropped a `user_id` filter could not touch another user's rows - Postgres itself enforces that, not just careful code. It also hardcodes and re-checks the expected test account email before doing anything, refusing to run if `.env.test` ever points somewhere else. Keep any future edits to this script to that same pattern (anon key + signed-in session, never a secret key) - this account is a real row in the production database, not a separate staging project.
+
+## Commit/push checklist
+
+This repo has no separate CI/CD pipeline - merging a PR into `main` is what triggers Cloudflare Pages' production deploy, so this checklist is effectively the deploy process:
+
+1. Update or add unit tests (`lib/**/*.test.ts`) and/or Playwright specs (`e2e/`) for whatever the change actually affects - a behavior change without a test change is a gap, not a shortcut.
+2. `npm run test` (Vitest) and `npm run test:e2e` (Playwright - already resets the test account at the start via global-setup.ts).
+3. `npm run test:e2e:reset` once more, as a final backstop in case anything in step 2 didn't clean up after itself.
+4. `npx tsc --noEmit` and `npm run lint` clean.
+5. Push / open the PR.
