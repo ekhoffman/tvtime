@@ -1,9 +1,10 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { Episode, EpisodeWithWatchState, Season, ShowSummary, WatchedPage, WatchListSections } from "@/lib/data/types";
 import { hasAired } from "@/lib/data/episode-utils";
 import { useUser } from "@/lib/state/UserProvider";
+import { ErrorBanner } from "@/components/ui/ErrorBanner";
 import {
   getMoreWatchedEpisodes,
   incrementRewatch as incrementRewatchAction,
@@ -191,6 +192,12 @@ const WatchListStoreContext = createContext<WatchListStoreValue | null>(null);
 
 const EMPTY_SECTIONS: WatchListSections = { watched: [], hasMoreWatched: false, watchNext: [], watchLater: [], notStarted: [] };
 
+type PersistFailure = {
+  id: number;
+  label: string;
+  retry: () => void;
+};
+
 // Single shared source of truth for Watch List state so the Watch List page
 // and the Episode Sheet (mounted simultaneously - the sheet is a modal over
 // the still-mounted Watch List) read and mutate the same data instead of each
@@ -258,6 +265,41 @@ export function WatchListStoreProvider({
   // re-track (trackShow/addShowToNotStarted/trackShowOnly all clear it).
   const [explicitlyUntrackedShowIds, setExplicitlyUntrackedShowIds] = useState<Set<number>>(new Set());
 
+  // Failed writes surface here as retryable/dismissible ErrorBanners (see
+  // render below) instead of only a console.error - previously every
+  // mutating action below fired its persistence promise fire-and-forget with
+  // nothing but a console.error on failure, so a dropped write (e.g. marking
+  // an episode watched while offline) silently desynced the UI from Supabase
+  // with no way for the user to even notice, let alone retry.
+  const [persistFailures, setPersistFailures] = useState<PersistFailure[]>([]);
+  const nextPersistId = useRef(0);
+  // Exposed via a hidden DOM marker below (not just internal state) so
+  // e2e/fixtures.ts's waitForPersistence can poll for "every write this test
+  // fired has actually settled" instead of the current networkidle guess -
+  // see that file's comment for the two real data-drift incidents this is
+  // meant to close for good.
+  const [pendingWrites, setPendingWrites] = useState(0);
+
+  // Wraps a mutating call: tracks it as in-flight (pendingWrites), and on
+  // failure adds a dismissible, retryable entry to persistFailures instead of
+  // only logging. `id` is reused across retries of the same logical write
+  // (rather than minted fresh each time) so a retry replaces its own banner
+  // in place instead of stacking a second one alongside it while in flight.
+  function persist(action: () => Promise<unknown>, label: string, id: number = nextPersistId.current++) {
+    setPersistFailures((prev) => prev.filter((f) => f.id !== id));
+    setPendingWrites((n) => n + 1);
+    action()
+      .catch((err) => {
+        console.error(`Failed to persist ${label}`, err);
+        setPersistFailures((prev) => [...prev, { id, label, retry: () => persist(action, label, id) }]);
+      })
+      .finally(() => setPendingWrites((n) => n - 1));
+  }
+
+  function dismissPersistFailure(id: number) {
+    setPersistFailures((prev) => prev.filter((f) => f.id !== id));
+  }
+
   function findLiveCard(episodeId: number): { section: SectionKey; index: number } | null {
     for (const key of LIVE_SECTIONS) {
       const index = sections[key].findIndex((c) => c.episode.id === episodeId);
@@ -300,7 +342,7 @@ export function WatchListStoreProvider({
     const current = sections[section][index];
     const nextEpisodeId = current.upcomingEpisodes.length > 0 ? current.upcomingEpisodes[0].id : null;
     setSections((prev) => advanceEpisode(prev, section, index));
-    markEpisodeWatched(current.episode.id, current.show.id, userId).catch((err) => console.error("Failed to persist watched episode", err));
+    persist(() => markEpisodeWatched(current.episode.id, current.show.id, userId), "watched episode");
     return nextEpisodeId;
   }
 
@@ -308,7 +350,7 @@ export function WatchListStoreProvider({
     const card = sections[location.section][location.cardIndex];
     const episodeId = card.upcomingEpisodes[location.queueIndex].id;
     setSections((prev) => markQueuedEpisodeWatched(prev, location));
-    markEpisodeWatched(episodeId, card.show.id, userId).catch((err) => console.error("Failed to persist watched episode", err));
+    persist(() => markEpisodeWatched(episodeId, card.show.id, userId), "watched episode");
   }
 
   function incrementRewatch(watchedIndex: number) {
@@ -320,23 +362,23 @@ export function WatchListStoreProvider({
       list[watchedIndex] = updated;
       return { ...prev, watched: list };
     });
-    incrementRewatchAction(watchedCard.episode.id, watchedCard.show.id, userId).catch((err) => console.error("Failed to persist rewatch", err));
+    persist(() => incrementRewatchAction(watchedCard.episode.id, watchedCard.show.id, userId), "rewatch");
   }
 
   function markUnwatched(watchedIndex: number) {
     const episodeId = sections.watched[watchedIndex].episode.id;
     setSections((prev) => unwatchEpisode(prev, watchedIndex));
-    unmarkEpisodeWatched(episodeId, userId).catch((err) => console.error("Failed to persist unwatched episode", err));
+    persist(() => unmarkEpisodeWatched(episodeId, userId), "unwatched episode");
   }
 
   function markSeasonWatched(showId: number, episodeIds: Set<number>) {
     setSections((prev) => markSeasonWatchedInSections(prev, showId, episodeIds));
-    markSeasonWatchedAction(showId, Array.from(episodeIds), userId).catch((err) => console.error("Failed to persist season watched", err));
+    persist(() => markSeasonWatchedAction(showId, Array.from(episodeIds), userId), "season watched");
   }
 
   function unwatchSeason(showId: number, episodeIds: Set<number>) {
     setSections((prev) => unwatchSeasonInSections(prev, showId, episodeIds));
-    unwatchSeasonAction(Array.from(episodeIds), userId).catch((err) => console.error("Failed to persist season unwatched", err));
+    persist(() => unwatchSeasonAction(Array.from(episodeIds), userId), "season unwatched");
   }
 
   function removeShowFromActive(showId: number) {
@@ -348,13 +390,13 @@ export function WatchListStoreProvider({
       return next;
     });
     setExplicitlyUntrackedShowIds((prev) => new Set(prev).add(showId));
-    untrackShow(showId, userId).catch((err) => console.error("Failed to persist untrack", err));
+    persist(() => untrackShow(showId, userId), "untrack");
   }
 
   function addShowToNotStarted(show: ShowSummary, episode: Episode, upcomingEpisodes: Episode[]) {
     setSections((prev) => addToNotStartedSection(prev, show, episode, upcomingEpisodes));
     clearExplicitlyUntracked(show.id);
-    trackShow(show.id, userId).catch((err) => console.error("Failed to persist track", err));
+    persist(() => trackShow(show.id, userId), "track");
   }
 
   function addShowToNotStartedAndMarkWatched(
@@ -367,15 +409,15 @@ export function WatchListStoreProvider({
       watchedEpisodeId === episode.id && upcomingEpisodes.length > 0 ? upcomingEpisodes[0].id : null;
     setSections((prev) => addToNotStartedAndMarkWatchedSection(prev, show, episode, upcomingEpisodes, watchedEpisodeId));
     clearExplicitlyUntracked(show.id);
-    trackShow(show.id, userId).catch((err) => console.error("Failed to persist track", err));
-    markEpisodeWatched(watchedEpisodeId, show.id, userId).catch((err) => console.error("Failed to persist watched episode", err));
+    persist(() => trackShow(show.id, userId), "track");
+    persist(() => markEpisodeWatched(watchedEpisodeId, show.id, userId), "watched episode");
     return nextEpisodeId;
   }
 
   function trackShowOnly(showId: number) {
     setExtraTrackedShowIds((prev) => new Set(prev).add(showId));
     clearExplicitlyUntracked(showId);
-    trackShow(showId, userId).catch((err) => console.error("Failed to persist track", err));
+    persist(() => trackShow(showId, userId), "track");
   }
 
   function reconcileTrackedFromServer(showId: number, tracked: boolean) {
@@ -390,18 +432,18 @@ export function WatchListStoreProvider({
 
   function markLocalWatched(episodeId: number, showId: number) {
     setLocalOverrides((prev) => new Map(prev).set(episodeId, { watched: true, watchCount: 1 }));
-    markEpisodeWatched(episodeId, showId, userId).catch((err) => console.error("Failed to persist watched episode", err));
+    persist(() => markEpisodeWatched(episodeId, showId, userId), "watched episode");
   }
 
   function incrementLocalRewatch(episodeId: number, showId: number, baseWatchCount: number) {
     const current = localOverrides.get(episodeId)?.watchCount ?? baseWatchCount;
     setLocalOverrides((prev) => new Map(prev).set(episodeId, { watched: true, watchCount: current + 1 }));
-    incrementRewatchAction(episodeId, showId, userId).catch((err) => console.error("Failed to persist rewatch", err));
+    persist(() => incrementRewatchAction(episodeId, showId, userId), "rewatch");
   }
 
   function markLocalUnwatched(episodeId: number) {
     setLocalOverrides((prev) => new Map(prev).set(episodeId, { watched: false, watchCount: 1 }));
-    unmarkEpisodeWatched(episodeId, userId).catch((err) => console.error("Failed to persist unwatched episode", err));
+    persist(() => unmarkEpisodeWatched(episodeId, userId), "unwatched episode");
   }
 
   function loadMoreWatched() {
@@ -448,7 +490,29 @@ export function WatchListStoreProvider({
     requestReturnHome,
   };
 
-  return <WatchListStoreContext.Provider value={value}>{children}</WatchListStoreContext.Provider>;
+  return (
+    <WatchListStoreContext.Provider value={value}>
+      {/* Polled by e2e/fixtures.ts's waitForPersistence instead of guessing
+          via networkidle - see the pendingWrites comment above. Not visually
+          rendered; just a queryable marker of "every write started so far has
+          settled" (success or failure - persistFailures below is what
+          actually gates on success). */}
+      <div data-testid="pending-writes" data-count={pendingWrites} className="hidden" aria-hidden="true" />
+      {persistFailures.length > 0 && (
+        <div className="flex flex-col gap-2 px-5 pt-3.5">
+          {persistFailures.map((f) => (
+            <ErrorBanner
+              key={f.id}
+              message={`Couldn't save ${f.label}.`}
+              onRetry={f.retry}
+              onDismiss={() => dismissPersistFailure(f.id)}
+            />
+          ))}
+        </div>
+      )}
+      {children}
+    </WatchListStoreContext.Provider>
+  );
 }
 
 export function useWatchListStore() {

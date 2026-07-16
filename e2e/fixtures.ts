@@ -48,6 +48,23 @@ export async function waitForWatchListReady(page: Page) {
 // "passed" while actually leaving Silo/Severance mistracked). Call this
 // after the LAST mutating action in any self-cleaning test, before the test
 // function returns.
+//
+// WatchListStore now tracks in-flight writes itself (see its `persist()`
+// helper) and exposes the live count via a hidden `data-testid="pending-writes"`
+// marker - waiting on that is a precise "every write this test fired has
+// actually settled" check, rather than the networkidle guess this used to be
+// (networkidle can pass while a write is still in flight if anything else on
+// the page went quiet, and can also hang on unrelated background requests
+// that have nothing to do with persistence). Kept as a real assertion (not
+// just a delay) - if a write never settles, this times out loudly instead of
+// silently moving on.
 export async function waitForPersistence(page: Page) {
-  await page.waitForLoadState("networkidle");
+  await page
+    .getByTestId("pending-writes")
+    .waitFor({ state: "attached" });
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="pending-writes"]')?.getAttribute("data-count") === "0",
+    undefined,
+    { timeout: 10_000 },
+  );
 }

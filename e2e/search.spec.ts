@@ -73,3 +73,45 @@ test("a failed search shows a retryable error instead of hanging on skeletons", 
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByRole("button", { name: /^(Watch|Watching|Watched)$/ }).first()).toBeVisible({ timeout: 10_000 });
 });
+
+test("a failed track write shows a retryable error and recovers on retry", async ({ page }) => {
+  await page.goto("/search");
+  await page.getByLabel("Search shows").fill(UNSEEDED_SHOW_QUERY);
+  await expect(page.getByRole("button", { name: /^(Watch|Watching|Watched)$/ }).first()).toBeVisible({ timeout: 10_000 });
+
+  // Idempotent start, same reasoning as the round-trip test above.
+  if (await page.getByRole("button", { name: /^(Watching|Watched)$/ }).first().isVisible()) {
+    await page.getByRole("button", { name: /^(Watching|Watched)$/ }).first().click();
+    await expect(page.getByRole("button", { name: "Watch" }).first()).toBeVisible();
+  }
+
+  // trackShow (lib/data/watch-list-actions.ts) writes to the tracked_shows
+  // table via an upsert (POST), after first reading any existing row (GET) -
+  // only abort the POST here, not the GET: postgrest-js retries GETs up to 3
+  // times with exponential backoff (1s/2s/4s, see DEFAULT_MAX_RETRIES in
+  // @supabase/postgrest-js) before giving up, which made this test flaky
+  // against a short assertion timeout when both were aborted. POST isn't
+  // retried, so aborting it alone still reliably exercises the
+  // WatchListStore.persist() failure/retry path this test locks in (Step 4
+  // of the tech-debt cleanup - previously this failure was only a
+  // console.error, with no user-visible feedback or way to recover without a
+  // page reload) without the multi-second retry delay.
+  await page.route("**/rest/v1/tracked_shows**", (route) => {
+    if (route.request().method() === "GET") return route.continue();
+    return route.abort();
+  });
+
+  await page.getByRole("button", { name: "Watch" }).first().click();
+  await expect(page.getByRole("button", { name: "Watching" }).first()).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Couldn't save track");
+
+  // Let the retry succeed this time, and confirm the error banner clears.
+  await page.unroute("**/rest/v1/tracked_shows**");
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("alert")).not.toBeVisible();
+
+  // Self-cleaning: untrack again, restoring the pre-test state.
+  await page.getByRole("button", { name: /^(Watching|Watched)$/ }).first().click();
+  await expect(page.getByRole("button", { name: "Watch" }).first()).toBeVisible();
+  await waitForPersistence(page);
+});
