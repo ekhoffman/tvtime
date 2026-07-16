@@ -245,8 +245,13 @@ create table refresh_job_runs (
 );
 create index refresh_job_runs_ran_at_idx on refresh_job_runs(ran_at);
 
--- No RLS needed: this table holds no user data and is only ever touched by
--- Edge Functions using the service_role key, which bypasses RLS.
+-- RLS is enabled with no policies attached. Edge Functions use the
+-- service_role key, which bypasses RLS regardless, so this is just about
+-- locking the anon/authenticated roles out of the PostgREST endpoint - the
+-- original "no RLS needed" reasoning here was wrong: with RLS *disabled*,
+-- the table is also exposed to anon/authenticated via PostgREST, not just
+-- to Edge Functions. Caught by Supabase's own security advisor.
+alter table refresh_job_runs enable row level security;
 
 -- refresh-shows-report also needs a RESEND_API_KEY Edge Function secret
 -- (`supabase secrets set RESEND_API_KEY=...` or Dashboard > Edge Functions >
@@ -297,8 +302,10 @@ create table bug_report_submissions (
 create index bug_report_submissions_user_id_submitted_at_idx
   on bug_report_submissions(user_id, submitted_at);
 
--- No RLS: only the bug-report Edge Function (service role) reads/writes this
--- table, same pattern as refresh_job_runs.
+-- RLS enabled, no policies - same reasoning and same fix as refresh_job_runs
+-- above (only the bug-report Edge Function, via service_role, touches this
+-- table; the point of enabling RLS is locking out anon/authenticated).
+alter table bug_report_submissions enable row level security;
 
 -- The bug-report Edge Function also needs these secrets
 -- (`supabase secrets set GITHUB_TOKEN=... GITHUB_REPO_OWNER=... GITHUB_REPO_NAME=...`
