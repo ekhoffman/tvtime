@@ -1,8 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import type { Episode, EpisodeWithWatchState, Season, ShowSummary, WatchedPage, WatchListSections } from "@/lib/data/types";
-import { hasAired } from "@/lib/data/episode-utils";
+import type { Episode, ShowSummary, WatchedPage, WatchListSections } from "@/lib/data/types";
 import { useUser } from "@/lib/state/UserProvider";
 import { ErrorBanner } from "@/components/ui/ErrorBanner";
 import {
@@ -30,6 +29,9 @@ import {
 } from "@/lib/state/watch-list-reducers";
 
 export type { SectionKey } from "@/lib/state/watch-list-reducers";
+// Re-exported so no consumer's import path changes - see
+// watch-list-derivations.ts for the pure implementations and why they moved.
+export { findResumePoint, resolveEpisodeWatchCount, resolveEpisodeWatched, resolveSeason } from "@/lib/state/watch-list-derivations";
 
 export type WatchListStoreValue = {
   sections: WatchListSections;
@@ -117,76 +119,6 @@ export type WatchListStoreValue = {
   returnHomeSignal: number;
   requestReturnHome: () => void;
 };
-
-// Some episodes (e.g. a show's current Watch List card, or one queued behind
-// it) are also tracked by this store - the store is the source of truth for
-// those specific episodes' watched status, since the Episode Sheet mutates it
-// directly. Episodes outside the store's knowledge entirely (a special, or
-// any episode of an untracked show) fall back to the local-override map (see
-// markLocalWatched/incrementLocalRewatch/markLocalUnwatched) if one has been
-// recorded this session, then to whatever static watched flag the caller
-// already has for it.
-export function resolveEpisodeWatched(episode: EpisodeWithWatchState, store: WatchListStoreValue): boolean {
-  if (store.findWatchedIndex(episode.id) !== null) return true;
-  const override = store.findLocalOverride(episode.id);
-  if (override) return override.watched;
-  if (store.findLiveCard(episode.id) !== null || store.findQueuedEpisode(episode.id) !== null) return false;
-  return episode.watched;
-}
-
-export function resolveEpisodeWatchCount(episode: EpisodeWithWatchState, store: WatchListStoreValue): number {
-  const watchedIndex = store.findWatchedIndex(episode.id);
-  if (watchedIndex !== null) return store.sections.watched[watchedIndex].watchCount;
-  const override = store.findLocalOverride(episode.id);
-  if (override) return override.watchCount;
-  return episode.watchCount;
-}
-
-export function resolveSeason(season: Season, store: WatchListStoreValue): Season {
-  if (season.episodes.length === 0) return season;
-  const episodes = season.episodes.map((e) => ({
-    ...e,
-    watched: resolveEpisodeWatched(e, store),
-    watchCount: resolveEpisodeWatchCount(e, store),
-  }));
-  const watchedCount = episodes.filter((e) => e.watched).length;
-  // Recomputed live (not just trusted from the server-provided season prop)
-  // so confirming an unaired episode watched via the Unaired Episode modal
-  // immediately grows the progress bar's denominator too, instead of it
-  // briefly reading over 100% until the next full reload. episodeCount
-  // itself is untouched here on purpose - completion checks (season
-  // checkmark fill/tap, isShowFullyWatched) still need the raw total so an
-  // actively-airing season/show isn't treated as "done" just for being
-  // caught up on what's aired so far.
-  const progressTotal = episodes.filter((e) => hasAired(e.airdate) || e.watched).length;
-  return { ...season, episodes, watchedCount, progressTotal };
-}
-
-// Where a show should resume when (re-)added to the Watch List: the first
-// unwatched episode across all seasons with real per-episode data, in air
-// order. Resolving against the store first (not just each season's own
-// static flags) means resuming after a prior removal correctly skips
-// whatever was already watched, instead of always restarting at S01E01 -
-// the whole point of "watch history preserved for potential re-add." Used by
-// both Show Detail's re-track toggle and tracking a show for the first time
-// from Search (where every episode's static flag is false, so this simply
-// resolves to episode 1 with no special-casing needed). Returns null if
-// everything known is already watched (nothing to surface as Not Started).
-export function findResumePoint(
-  seasons: Season[],
-  store: WatchListStoreValue
-): { episode: Episode; upcoming: Episode[] } | null {
-  const episodes = seasons
-    .map((season) => resolveSeason(season, store))
-    .flatMap((season) => season.episodes)
-    // Specials are excluded from the Watch List entirely - never eligible as
-    // a resume point (the first unwatched episode to surface when tracking).
-    .filter((e) => !e.isSpecial)
-    .sort((a, b) => a.seasonNumber - b.seasonNumber || (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0));
-  const index = episodes.findIndex((e) => !e.watched);
-  if (index === -1) return null;
-  return { episode: episodes[index], upcoming: episodes.slice(index + 1) };
-}
 
 const WatchListStoreContext = createContext<WatchListStoreValue | null>(null);
 
