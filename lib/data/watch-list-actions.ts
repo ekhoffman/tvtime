@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/client";
 import { ensureShowCached } from "@/lib/data/shows";
 import { fetchWatchedPage } from "@/lib/data/watch-list";
-import type { WatchListCard } from "@/lib/data/types";
+import type { WatchedPage } from "@/lib/data/types";
 
 // Every function here takes userId as a parameter rather than calling
 // supabase.auth.getUser() itself - unlike getSession(), getUser() makes a
@@ -119,10 +119,10 @@ export async function unwatchSeason(episodeIds: number[], userId: string): Promi
 // currently shown (sections.watched.length) - since that list is newest-last,
 // this is exactly the number of most-recent watches to skip past to reach
 // the next (older) page. Delegates to fetchWatchedPage - the exact same
-// query getWatchListSections uses for the initial page, so the two "pages"
-// of Watched can't drift out of sync with each other (see that function's
+// query AppProviders uses for the initial page, so the two "pages" of
+// Watched can't drift out of sync with each other (see that function's
 // comment for the bug this fixed).
-export async function getMoreWatchedEpisodes(loadedCount: number, userId: string): Promise<{ cards: WatchListCard[]; hasMore: boolean }> {
+export async function getMoreWatchedEpisodes(loadedCount: number, userId: string): Promise<WatchedPage> {
   const supabase = createClient();
   return fetchWatchedPage(supabase, userId, loadedCount);
 }

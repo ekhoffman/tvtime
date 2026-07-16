@@ -4,19 +4,20 @@ import { useLocation } from "react-router-dom";
 import { UserProvider } from "@/lib/state/UserProvider";
 import { WatchListStoreProvider } from "@/lib/state/WatchListStore";
 import { useAuthSession } from "@/lib/state/AuthSessionContext";
-import { getWatchListSections } from "@/lib/data/watch-list";
-import type { UserProfile } from "@/lib/data/types";
-import type { WatchListSections } from "@/lib/data/types";
-import { LoadingScreen } from "@/components/layout/LoadingScreen";
+import { fetchTrackedShowsInfo, fetchWatchedPage, getLiveTrioSections } from "@/lib/data/watch-list";
+import { createClient } from "@/lib/supabase/client";
+import type { UserProfile, WatchedPage, WatchListSections } from "@/lib/data/types";
 import { recordRouteChange } from "@/lib/bugReport/context";
 import { BugReportLauncher } from "@/components/bugReport/BugReportLauncher";
 
 // Wraps the authenticated subtree (RequireAuth has already confirmed a
 // session exists by the time this renders) - bootstraps the two providers
 // that used to be seeded synchronously from the root Server Component's
-// awaited props. Both fetches run once on mount and stay live for the rest
-// of the session; WatchListStoreProvider's own store then owns all further
-// mutation of that data.
+// awaited props. WatchListStoreProvider mounts immediately (no loading gate
+// here) and is fed by two independent fetches below that each run once on
+// mount and resolve on their own schedule - whichever finishes first renders
+// first, instead of the whole page waiting on both. WatchListStoreProvider's
+// own store then owns all further mutation of that data.
 //
 // A plain children-accepting wrapper, not a route element rendering
 // <Outlet/> - it has to enclose AppRoutes' two sibling <Routes> blocks (the
@@ -39,7 +40,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
     email: session.user.email ?? "",
     pendingEmail: session.user.new_email || undefined,
   };
-  const [sections, setSections] = useState<WatchListSections | null>(null);
+  const [historyData, setHistoryData] = useState<WatchedPage | null>(null);
+  const [liveTrioData, setLiveTrioData] = useState<Pick<WatchListSections, "watchNext" | "watchLater" | "notStarted"> | null>(
+    null,
+  );
 
   // Feeds the bug report form's "recent navigation" debug context - this is
   // the one place both sibling <Routes> blocks in AppRoutes (background page
@@ -52,26 +56,36 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // StrictMode double-invokes effects with no cleanup (deliberately, to
-    // surface exactly this class of bug) - without this guard, the entire
-    // getWatchListSections() pipeline (including its own internal paginated
-    // sub-fetches for large accounts) fired twice concurrently on every
-    // mount, which is what caused the duplicate-key warnings: two
-    // independent full runs raced each other's offset-based pagination
-    // requests against the same live tables.
-    let ignore = false;
-    getWatchListSections(user.id).then((s) => {
-      if (!ignore) setSections(s);
+    // surface exactly this class of bug) - without a guard, either
+    // pipeline's own internal paginated sub-fetches (for large accounts)
+    // fired twice concurrently on every mount, which is what caused the
+    // duplicate-key warnings: two independent full runs racing each other's
+    // offset-based pagination requests against the same live tables. Two
+    // separate flags (not one shared one) since these are two independent
+    // fetch chains - fires whichever settles first regardless of the other.
+    let ignoreHistory = false;
+    let ignoreLiveTrio = false;
+    const supabase = createClient();
+
+    fetchWatchedPage(supabase, user.id, 0).then((page) => {
+      if (!ignoreHistory) setHistoryData(page);
     });
+
+    fetchTrackedShowsInfo(supabase, user.id)
+      .then((tracked) => getLiveTrioSections(supabase, user.id, tracked))
+      .then((trio) => {
+        if (!ignoreLiveTrio) setLiveTrioData(trio);
+      });
+
     return () => {
-      ignore = true;
+      ignoreHistory = true;
+      ignoreLiveTrio = true;
     };
   }, [user.id]);
 
-  if (!sections) return <LoadingScreen />;
-
   return (
     <UserProvider initial={user}>
-      <WatchListStoreProvider initial={sections}>
+      <WatchListStoreProvider historyData={historyData} liveTrioData={liveTrioData}>
         {children}
         <BugReportLauncher />
       </WatchListStoreProvider>

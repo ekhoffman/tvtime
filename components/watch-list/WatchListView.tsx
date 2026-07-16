@@ -81,7 +81,7 @@ function ShowMoreButton({
 
 export function WatchListView() {
   const store = useWatchListStore();
-  const { sections } = store;
+  const { sections, historyLoaded, liveTrioLoaded } = store;
   const unairedConfirm = useUnairedConfirm();
   const [rewatchTarget, setRewatchTarget] = useState<number | null>(null);
   // False on both the server-rendered first paint and the client's initial
@@ -142,6 +142,13 @@ export function WatchListView() {
 
     function initialScroll() {
       if (cancelled) return;
+      // Watch Next/Watch Later/Not Started (this logic's only possible
+      // targets) arrive together as the "live trio" - see WatchListStore's
+      // liveTrioLoaded. Bailing out here while it's still false means this
+      // never scrolls to/measures against a target that's empty only
+      // because its data hasn't arrived yet, and (per the dependency array
+      // below) it re-runs the instant liveTrioLoaded actually flips true.
+      if (!liveTrioLoaded) return;
       const wasInitialMount = isInitialMount.current;
       scrollToTarget(wasInitialMount ? "auto" : "smooth");
       isInitialMount.current = false;
@@ -150,15 +157,16 @@ export function WatchListView() {
 
     initialScroll();
 
-    // Runs once on mount, and again every time store.returnHomeSignal is
-    // bumped (TabsChrome's "Watch List" title tap) - deliberately not
+    // Runs on mount, again once liveTrioLoaded actually flips true (see
+    // initialScroll's guard above), and again every time store.returnHomeSignal
+    // is bumped (TabsChrome's "Watch List" title tap) - deliberately not
     // depending on `sections` itself, so marking something watched elsewhere
     // doesn't also yank the scroll position back to Watch Next.
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.returnHomeSignal]);
+  }, [store.returnHomeSignal, liveTrioLoaded]);
 
   function handleToggle(section: SectionKey, index: number) {
     const card = sections[section][index];
@@ -193,7 +201,12 @@ export function WatchListView() {
   // for "watched" must be offset back by this amount first.
   const watchedStartIndex = Math.max(0, sections.watched.length - visibleWatched);
 
+  // Gated on both loaded flags - otherwise "genuinely empty" and "hasn't
+  // arrived yet" are indistinguishable and this would flash before either
+  // fetch (see AppProviders) has had a chance to resolve.
   const isEmpty =
+    historyLoaded &&
+    liveTrioLoaded &&
     sections.watched.length === 0 &&
     sections.watchNext.length === 0 &&
     sections.watchLater.length === 0 &&
@@ -213,130 +226,148 @@ export function WatchListView() {
   }
 
   return (
-    <div className="relative">
-      {/* Skeleton overlay for the single frame (SSR paint through the mount
-          effect above) before scroll position is corrected - the real
-          content below is always mounted (not conditionally rendered) so its
-          section refs are valid for that effect to measure, just hidden via
-          visibility rather than removed from layout. */}
-      {!ready && (
-        <div className="absolute inset-0 px-5 pb-10 pt-3.5">
-          {Array.from({ length: SKELETON_COUNT }, (_, i) => (
-            <WatchListCardSkeleton key={i} />
+    <div className="px-5 pb-10 pt-3.5">
+      {/* History (Watched) renders independently of the live trio below -
+          real cards the moment historyLoaded flips, a skeleton until then.
+          Unlike the live trio, this region has no scroll target to measure
+          against, so it doesn't need the ready/visibility trick - it can
+          just swap in directly. */}
+      {historyLoaded ? (
+        <>
+          {(sections.hasMoreWatched || sections.watched.length > visibleWatched) && (
+            // Older watched episodes live above (scroll up from) what's currently
+            // loaded, since this section is oldest-first with the most recent at
+            // the bottom - so "load more" belongs at the top, not the bottom.
+            // Shown either when there's more history on the server
+            // (hasMoreWatched) or when there's already-loaded history just
+            // hidden by the visibleWatched cap below - clicking always reveals
+            // more of what's already loaded first, only hitting the network if
+            // genuinely needed (loadMoreWatched has no hasMoreWatched guard of
+            // its own, so calling it unconditionally here would waste a
+            // request once the server truly has nothing more to give).
+            <ShowMoreButton
+              onClick={() => {
+                setVisibleWatched((n) => n + WATCHED_VISIBLE_PAGE_SIZE);
+                if (sections.hasMoreWatched) store.loadMoreWatched();
+              }}
+              disabled={store.loadingMoreWatched}
+              loading={store.loadingMoreWatched}
+              dimmed
+            />
+          )}
+          {/* Sliced to the most recent visibleWatched entries (this section is
+              oldest-first - see WATCHED_VISIBLE_PAGE_SIZE's comment) instead of
+              rendering every loaded entry, so this section's height stays
+              roughly constant instead of growing forever. watchedStartIndex
+              (computed above) converts the slice-local `i` back to
+              sections.watched's real index before handing it to handleToggle,
+              which reads sections[section][index] directly against the FULL
+              array - an unconverted slice-local index silently operated on a
+              totally different (much older) entry than whatever card was
+              actually tapped, corrupting watch history instead of unwatching
+              the intended episode. */}
+          {sections.watched.slice(watchedStartIndex).map((card, i) => (
+            <ShowCard
+              key={card.episode.id}
+              card={card}
+              onToggleWatched={() => handleToggle("watched", watchedStartIndex + i)}
+            />
           ))}
-        </div>
+        </>
+      ) : (
+        Array.from({ length: SKELETON_COUNT }, (_, i) => <WatchListCardSkeleton key={`history-${i}`} />)
       )}
-      <div className="px-5 pb-10 pt-3.5" style={{ visibility: ready ? "visible" : "hidden" }}>
-        {(sections.hasMoreWatched || sections.watched.length > visibleWatched) && (
-          // Older watched episodes live above (scroll up from) what's currently
-          // loaded, since this section is oldest-first with the most recent at
-          // the bottom - so "load more" belongs at the top, not the bottom.
-          // Shown either when there's more history on the server
-          // (hasMoreWatched) or when there's already-loaded history just
-          // hidden by the visibleWatched cap below - clicking always reveals
-          // more of what's already loaded first, only hitting the network if
-          // genuinely needed (loadMoreWatched has no hasMoreWatched guard of
-          // its own, so calling it unconditionally here would waste a
-          // request once the server truly has nothing more to give).
-          <ShowMoreButton
-            onClick={() => {
-              setVisibleWatched((n) => n + WATCHED_VISIBLE_PAGE_SIZE);
-              if (sections.hasMoreWatched) store.loadMoreWatched();
-            }}
-            disabled={store.loadingMoreWatched}
-            loading={store.loadingMoreWatched}
-            dimmed
-          />
-        )}
-        {/* Sliced to the most recent visibleWatched entries (this section is
-            oldest-first - see WATCHED_VISIBLE_PAGE_SIZE's comment) instead of
-            rendering every loaded entry, so this section's height stays
-            roughly constant instead of growing forever. watchedStartIndex
-            (computed above) converts the slice-local `i` back to
-            sections.watched's real index before handing it to handleToggle,
-            which reads sections[section][index] directly against the FULL
-            array - an unconverted slice-local index silently operated on a
-            totally different (much older) entry than whatever card was
-            actually tapped, corrupting watch history instead of unwatching
-            the intended episode. */}
-        {sections.watched.slice(watchedStartIndex).map((card, i) => (
-          <ShowCard
-            key={card.episode.id}
-            card={card}
-            onToggleWatched={() => handleToggle("watched", watchedStartIndex + i)}
-          />
-        ))}
 
-        {sections.watchNext.length > 0 && (
-          <>
-            <div ref={watchNextRef}>
-              <SectionLabel variant="pill">Watch Next</SectionLabel>
-            </div>
-            {/* Keyed by show, not episode.id: advanceEpisode/relocateBetweenActiveSections
-                replace this card in place at the same index with a different
-                episode of the same show (the common "mark watched, advance
-                to next queued episode" case) - keying by episode.id would
-                make React unmount/remount this ShowCard on every such swap,
-                the exact "destroy+recreate a node inside a scroll-anchored
-                container" pattern Checkmark.tsx's own pop-animation rewrite
-                already had to avoid for the same reason. This depends on
-                watch-list-reducers.ts's invariant that at most one live card
-                per show ever exists in this section at a time - don't
-                revert to episode.id without re-checking that still holds. */}
-            {sections.watchNext.slice(0, visibleWatchNext).map((card, i) => (
-              <ShowCard
-                key={card.show.id}
-                card={card}
-                onToggleWatched={() => handleToggle("watchNext", i)}
-                priority={i < PRIORITY_CARD_COUNT}
-              />
+      {/* Watch Next/Watch Later/Not Started - always resolve together (see
+          liveTrioLoaded), and their mount-time scroll-to-target measurement
+          (the mount effect above) needs a real, stable DOM position to land
+          on, hence the same skeleton-overlay/visibility trick this whole
+          page used to apply globally, now scoped to just this region so
+          History above isn't held hostage to it. */}
+      <div className="relative">
+        {!ready && (
+          <div className="absolute inset-0">
+            {Array.from({ length: SKELETON_COUNT }, (_, i) => (
+              <WatchListCardSkeleton key={`live-${i}`} />
             ))}
-            {sections.watchNext.length > visibleWatchNext && (
-              <ShowMoreButton onClick={() => setVisibleWatchNext((n) => n + WATCH_NEXT_PAGE_SIZE)} />
-            )}
-          </>
+          </div>
         )}
+        <div style={{ visibility: ready ? "visible" : "hidden" }}>
+          {liveTrioLoaded && (
+            <>
+              {sections.watchNext.length > 0 && (
+                <>
+                  <div ref={watchNextRef}>
+                    <SectionLabel variant="pill">Watch Next</SectionLabel>
+                  </div>
+                  {/* Keyed by show, not episode.id: advanceEpisode/relocateBetweenActiveSections
+                      replace this card in place at the same index with a different
+                      episode of the same show (the common "mark watched, advance
+                      to next queued episode" case) - keying by episode.id would
+                      make React unmount/remount this ShowCard on every such swap,
+                      the exact "destroy+recreate a node inside a scroll-anchored
+                      container" pattern Checkmark.tsx's own pop-animation rewrite
+                      already had to avoid for the same reason. This depends on
+                      watch-list-reducers.ts's invariant that at most one live card
+                      per show ever exists in this section at a time - don't
+                      revert to episode.id without re-checking that still holds. */}
+                  {sections.watchNext.slice(0, visibleWatchNext).map((card, i) => (
+                    <ShowCard
+                      key={card.show.id}
+                      card={card}
+                      onToggleWatched={() => handleToggle("watchNext", i)}
+                      priority={i < PRIORITY_CARD_COUNT}
+                    />
+                  ))}
+                  {sections.watchNext.length > visibleWatchNext && (
+                    <ShowMoreButton onClick={() => setVisibleWatchNext((n) => n + WATCH_NEXT_PAGE_SIZE)} />
+                  )}
+                </>
+              )}
 
-        {sections.watchLater.length > 0 && (
-          <>
-            <div ref={watchLaterRef}>
-              <SectionLabel>Haven&rsquo;t watched for a while</SectionLabel>
-            </div>
-            {/* Keyed by show, not episode.id - see the identical comment on
-                the Watch Next section above. */}
-            {sections.watchLater.slice(0, visibleWatchLater).map((card, i) => (
-              <ShowCard key={card.show.id} card={card} onToggleWatched={() => handleToggle("watchLater", i)} />
-            ))}
-            {sections.watchLater.length > visibleWatchLater && (
-              <ShowMoreButton onClick={() => setVisibleWatchLater((n) => n + SECTION_PAGE_SIZE)} />
-            )}
-          </>
-        )}
+              {sections.watchLater.length > 0 && (
+                <>
+                  <div ref={watchLaterRef}>
+                    <SectionLabel>Haven&rsquo;t watched for a while</SectionLabel>
+                  </div>
+                  {/* Keyed by show, not episode.id - see the identical comment on
+                      the Watch Next section above. */}
+                  {sections.watchLater.slice(0, visibleWatchLater).map((card, i) => (
+                    <ShowCard key={card.show.id} card={card} onToggleWatched={() => handleToggle("watchLater", i)} />
+                  ))}
+                  {sections.watchLater.length > visibleWatchLater && (
+                    <ShowMoreButton onClick={() => setVisibleWatchLater((n) => n + SECTION_PAGE_SIZE)} />
+                  )}
+                </>
+              )}
 
-        {sections.notStarted.length > 0 && (
-          <>
-            <div ref={notStartedRef}>
-              <SectionLabel>Not Started</SectionLabel>
-            </div>
-            {/* Keyed by show, not episode.id - see the identical comment on
-                the Watch Next section above. */}
-            {sections.notStarted.slice(0, visibleNotStarted).map((card, i) => (
-              <ShowCard key={card.show.id} card={card} onToggleWatched={() => handleToggle("notStarted", i)} />
-            ))}
-            {sections.notStarted.length > visibleNotStarted && (
-              <ShowMoreButton onClick={() => setVisibleNotStarted((n) => n + SECTION_PAGE_SIZE)} />
-            )}
-          </>
-        )}
-
-        <RewatchModal
-          open={rewatchTarget !== null}
-          onClose={() => setRewatchTarget(null)}
-          onRewatched={handleRewatched}
-          onMarkUnwatched={handleMarkUnwatched}
-        />
-        <UnairedEpisodeModal open={unairedConfirm.open} onConfirm={unairedConfirm.confirm} onCancel={unairedConfirm.cancel} />
+              {sections.notStarted.length > 0 && (
+                <>
+                  <div ref={notStartedRef}>
+                    <SectionLabel>Not Started</SectionLabel>
+                  </div>
+                  {/* Keyed by show, not episode.id - see the identical comment on
+                      the Watch Next section above. */}
+                  {sections.notStarted.slice(0, visibleNotStarted).map((card, i) => (
+                    <ShowCard key={card.show.id} card={card} onToggleWatched={() => handleToggle("notStarted", i)} />
+                  ))}
+                  {sections.notStarted.length > visibleNotStarted && (
+                    <ShowMoreButton onClick={() => setVisibleNotStarted((n) => n + SECTION_PAGE_SIZE)} />
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
       </div>
+
+      <RewatchModal
+        open={rewatchTarget !== null}
+        onClose={() => setRewatchTarget(null)}
+        onRewatched={handleRewatched}
+        onMarkUnwatched={handleMarkUnwatched}
+      />
+      <UnairedEpisodeModal open={unairedConfirm.open} onConfirm={unairedConfirm.confirm} onCancel={unairedConfirm.cancel} />
     </div>
   );
 }

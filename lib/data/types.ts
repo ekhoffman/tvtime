@@ -104,7 +104,12 @@ export type WatchListSections = {
   watchNext: WatchListCard[];
   watchLater: WatchListCard[];
   notStarted: WatchListCard[];
-};
+}
+
+/** One page of the Watched section - shared shape between the initial load
+ *  (fetchTrackedShowsInfo/getLiveTrioSections's independent sibling) and
+ *  "Show more" (getMoreWatchedEpisodes), since both wrap fetchWatchedPage. */
+export type WatchedPage = { cards: WatchListCard[]; hasMore: boolean };;
 
 export type SearchResult = ShowSummary & {
   tracked: boolean;

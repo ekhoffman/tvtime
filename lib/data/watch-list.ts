@@ -1,5 +1,11 @@
-import type { Episode, ShowSummary, WatchListCard, WatchListSections } from "@/lib/data/types";
+import type { Episode, ShowSummary, WatchedPage, WatchListCard, WatchListSections } from "@/lib/data/types";
 import { createClient } from "@/lib/supabase/client";
+
+export type TrackedShowsInfo = {
+  showIds: number[];
+  addedAtByShow: Map<number, string>;
+  watchedSectionDays: number;
+};
 
 const DEFAULT_WATCHED_SECTION_DAYS = 60;
 export const WATCHED_PAGE_SIZE = 10;
@@ -118,19 +124,20 @@ export function toShowSummary(show: {
   };
 }
 
-// Shared by getWatchListSections (initial page, loadedCount 0) and
-// getMoreWatchedEpisodes ("Show more", loadedCount = however many are
-// already shown) - having both call the exact same query, rather than two
-// independently-written queries that both paginate "the same" list, is what
-// guarantees they can't drift apart and produce overlapping/duplicate pages.
-// Deliberately unscoped by current tracking status: per the PRD, a show's
-// watch history persists in this section indefinitely, even after the show
-// is untracked (untracking is a soft-delete specifically to preserve it).
+// Shared by AppProviders (initial page, loadedCount 0, fetched independently
+// of - and in parallel with - getLiveTrioSections) and getMoreWatchedEpisodes
+// ("Show more", loadedCount = however many are already shown) - having both
+// call the exact same query, rather than two independently-written queries
+// that both paginate "the same" list, is what guarantees they can't drift
+// apart and produce overlapping/duplicate pages. Deliberately unscoped by
+// current tracking status: per the PRD, a show's watch history persists in
+// this section indefinitely, even after the show is untracked (untracking is
+// a soft-delete specifically to preserve it).
 export async function fetchWatchedPage(
   supabase: ReturnType<typeof createClient>,
   userId: string,
   loadedCount: number,
-): Promise<{ cards: WatchListCard[]; hasMore: boolean }> {
+): Promise<WatchedPage> {
   // !inner (not a plain embed) so the type="regular" filter below can apply
   // to the joined episodes row - a watched special should never resurface
   // here, same as it never enters the Watch List in the first place.
@@ -150,7 +157,8 @@ export async function fetchWatchedPage(
   const page = rows.slice(0, WATCHED_PAGE_SIZE);
 
   // Reversed to ascending (oldest-of-this-page first) to match the display
-  // order this page gets prepended into - see getWatchListSections.
+  // order this page gets prepended into - see WatchListView's Watched
+  // section rendering.
   const cards: WatchListCard[] = page.reverse().map((row) => {
     const e = row.episode as unknown as {
       id: number;
@@ -189,72 +197,75 @@ export async function fetchWatchedPage(
   return { cards, hasMore };
 }
 
-// Real Supabase-backed implementation of PRD §5.1's section rules: Watched
-// (every watched episode, most recent first), Watch Next (actively-watching
-// shows - a watched episode within `watched_section_days` - ordered by that
-// recency), Watch Later (same shape, outside the recency window), Not
-// Started (tracked, zero watched episodes). A show contributes its watched
-// history to Watched regardless, plus at most one live card representing its
-// next unwatched episode - shows with no unwatched episode left in our
-// cached catalog (fully caught up) get no live card, matching the mock
-// reducers' behavior in WatchListStore.tsx.
-export async function getWatchListSections(userId: string): Promise<WatchListSections> {
-  const empty: WatchListSections = { watched: [], hasMoreWatched: false, watchNext: [], watchLater: [], notStarted: [] };
-
-  const supabase = createClient();
-
+// Phase 1 of the Watch Next/Watch Later/Not Started pipeline (see
+// getLiveTrioSections below) - small, cheap, and has no dependency on
+// anything else, so it's fetched as its own independent promise (alongside
+// fetchWatchedPage) rather than folded into one combined function. Kept
+// separate from fetchWatchedPage/getLiveTrioSections specifically so
+// AppProviders can fire both in parallel and let whichever resolves first
+// render immediately, instead of the Watch List gating everything behind
+// one monolithic fetch.
+export async function fetchTrackedShowsInfo(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+): Promise<TrackedShowsInfo> {
   const [{ data: settings }, { data: tracked }] = await Promise.all([
     supabase.from("user_settings").select("watched_section_days").eq("user_id", userId).maybeSingle(),
     supabase.from("tracked_shows").select("show_id, added_at").eq("user_id", userId).is("removed_at", null),
   ]);
-  const watchedSectionDays = settings?.watched_section_days ?? DEFAULT_WATCHED_SECTION_DAYS;
+  return {
+    showIds: (tracked ?? []).map((t) => t.show_id),
+    addedAtByShow: new Map((tracked ?? []).map((t) => [t.show_id, t.added_at])),
+    watchedSectionDays: settings?.watched_section_days ?? DEFAULT_WATCHED_SECTION_DAYS,
+  };
+}
 
-  const showIds = (tracked ?? []).map((t) => t.show_id);
-  const addedAtByShow = new Map((tracked ?? []).map((t) => [t.show_id, t.added_at]));
+// Real Supabase-backed implementation of PRD §5.1's section rules for the
+// three "live card" sections: Watch Next (actively-watching shows - a
+// watched episode within `watched_section_days` - ordered by that recency),
+// Watch Later (same shape, outside the recency window), Not Started
+// (tracked, zero watched episodes). A show contributes at most one live card
+// representing its next unwatched episode - shows with no unwatched episode
+// left in our cached catalog (fully caught up) get no live card, matching
+// the mock reducers' behavior in WatchListStore.tsx. The Watched section
+// itself is fetched independently via fetchWatchedPage - see AppProviders,
+// which fires that and this in parallel rather than waiting on both before
+// rendering anything.
+export async function getLiveTrioSections(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  tracked: TrackedShowsInfo,
+): Promise<Pick<WatchListSections, "watchNext" | "watchLater" | "notStarted">> {
+  const empty = { watchNext: [] as WatchListCard[], watchLater: [] as WatchListCard[], notStarted: [] as WatchListCard[] };
+  const { showIds, addedAtByShow, watchedSectionDays } = tracked;
+  if (showIds.length === 0) return empty;
 
-  // The Watched section's initial page is fetched via fetchWatchedPage - the
-  // same targeted query "Show more" uses - rather than computed from the
-  // tracked-shows-scoped fetch below, so a since-untracked show's history
-  // (which persists per PRD - untracking is a soft-delete specifically to
-  // preserve it) isn't silently dropped just because that show's episodes
-  // aren't otherwise fetched here, and so the two "pages" of Watched
-  // literally can't drift out of sync with each other. Independent of
-  // whether the user has any currently-tracked shows at all.
-  const [watchedPage, showRows, episodeRows, watchedRows] = await Promise.all([
-    fetchWatchedPage(supabase, userId, 0),
-    showIds.length === 0
-      ? Promise.resolve([])
-      : supabase
-          .from("shows")
-          .select("id, name, poster_url, network, premiered, status")
-          .in("id", showIds)
-          .then((r) => r.data ?? []),
-    showIds.length === 0
-      ? Promise.resolve([])
-      : fetchAllRows((from, to, withCount) =>
-          supabase
-            .from("episodes")
-            .select("*", withCount ? { count: "exact" } : undefined)
-            .in("show_id", showIds)
-            .order("id")
-            .range(from, to),
-        ),
+  const [showRows, episodeRows, watchedRows] = await Promise.all([
+    supabase
+      .from("shows")
+      .select("id, name, poster_url, network, premiered, status")
+      .in("id", showIds)
+      .then((r) => r.data ?? []),
+    fetchAllRows((from, to, withCount) =>
+      supabase
+        .from("episodes")
+        .select("*", withCount ? { count: "exact" } : undefined)
+        .in("show_id", showIds)
+        .order("id")
+        .range(from, to),
+    ),
     // Scoped to tracked shows' own episode watch status (for the live-card
-    // classification loop below) - the Watched section itself no longer
-    // depends on this fetch, see fetchWatchedPage above.
-    showIds.length === 0
-      ? Promise.resolve([])
-      : fetchAllRows((from, to, withCount) =>
-          supabase
-            .from("watched_episodes")
-            .select("episode_id, watched_at, watch_count", withCount ? { count: "exact" } : undefined)
-            .eq("user_id", userId)
-            .order("episode_id")
-            .range(from, to),
-        ),
+    // classification loop below) - the Watched section itself doesn't
+    // depend on this fetch, see fetchWatchedPage above.
+    fetchAllRows((from, to, withCount) =>
+      supabase
+        .from("watched_episodes")
+        .select("episode_id, watched_at, watch_count", withCount ? { count: "exact" } : undefined)
+        .eq("user_id", userId)
+        .order("episode_id")
+        .range(from, to),
+    ),
   ]);
-
-  if (showIds.length === 0) return { ...empty, watched: watchedPage.cards, hasMoreWatched: watchedPage.hasMore };
 
   const watchedByEpisodeId = new Map(watchedRows.map((w) => [w.episode_id, w]));
   const showById = new Map((showRows ?? []).map((s) => [s.id, s]));
@@ -281,7 +292,7 @@ export async function getWatchListSections(userId: string): Promise<WatchListSec
     episodesByShow.set(e.show_id, list);
   }
 
-  const sections: WatchListSections = { watched: watchedPage.cards, hasMoreWatched: watchedPage.hasMore, watchNext: [], watchLater: [], notStarted: [] };
+  const sections: Pick<WatchListSections, "watchNext" | "watchLater" | "notStarted"> = { watchNext: [], watchLater: [], notStarted: [] };
   type LiveCardEntry = { card: WatchListCard; lastWatchedAt: number; isRecentPremiere: boolean; airedAt: number };
   const activeCards: LiveCardEntry[] = [];
   const laterCards: LiveCardEntry[] = [];

@@ -1,7 +1,7 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
-import type { Episode, EpisodeWithWatchState, Season, ShowSummary, WatchListSections } from "@/lib/data/types";
+import { createContext, useContext, useEffect, useState } from "react";
+import type { Episode, EpisodeWithWatchState, Season, ShowSummary, WatchedPage, WatchListSections } from "@/lib/data/types";
 import { hasAired } from "@/lib/data/episode-utils";
 import { useUser } from "@/lib/state/UserProvider";
 import {
@@ -32,6 +32,14 @@ export type { SectionKey } from "@/lib/state/watch-list-reducers";
 
 export type WatchListStoreValue = {
   sections: WatchListSections;
+  /** Whether the Watched section's initial page has arrived - see
+   *  AppProviders, which fetches it independently of the live trio below so
+   *  each can render as soon as it's ready instead of gating on both. */
+  historyLoaded: boolean;
+  /** Whether Watch Next/Watch Later/Not Started have arrived - these three
+   *  share one query+classification pass (see getLiveTrioSections) and
+   *  always resolve together, independently of historyLoaded. */
+  liveTrioLoaded: boolean;
   /** Where an unwatched card for this episode currently lives, if any. */
   findLiveCard: (episodeId: number) => { section: SectionKey; index: number } | null;
   /** Index into `sections.watched` for this episode, if it's already watched. */
@@ -181,20 +189,56 @@ export function findResumePoint(
 
 const WatchListStoreContext = createContext<WatchListStoreValue | null>(null);
 
+const EMPTY_SECTIONS: WatchListSections = { watched: [], hasMoreWatched: false, watchNext: [], watchLater: [], notStarted: [] };
+
 // Single shared source of truth for Watch List state so the Watch List page
 // and the Episode Sheet (mounted simultaneously - the sheet is a modal over
 // the still-mounted Watch List) read and mutate the same data instead of each
 // keeping its own disconnected local state.
+//
+// historyData/liveTrioData arrive independently (AppProviders fires their
+// underlying fetches in parallel, each feeding its own state) rather than as
+// one combined `initial` sections object - the provider mounts immediately
+// with EMPTY_SECTIONS and merges each piece in via its own effect the moment
+// it resolves, so WatchListView can render real content per-piece as soon as
+// it's ready instead of gating the whole page behind the slower of the two.
 export function WatchListStoreProvider({
-  initial,
+  historyData,
+  liveTrioData,
   children,
 }: {
-  initial: WatchListSections;
+  historyData: WatchedPage | null;
+  liveTrioData: Pick<WatchListSections, "watchNext" | "watchLater" | "notStarted"> | null;
   children: React.ReactNode;
 }) {
   const { id: userId } = useUser();
-  const [sections, setSections] = useState(initial);
+  const [sections, setSections] = useState<WatchListSections>(EMPTY_SECTIONS);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [liveTrioLoaded, setLiveTrioLoaded] = useState(false);
   const [loadingMoreWatched, setLoadingMoreWatched] = useState(false);
+
+  // Two separate effects (not one) - each merges its own piece into
+  // `sections` and flips its own loaded flag the instant that piece's prop
+  // turns non-null, independent of whether the other piece has arrived yet.
+  // Intentional immediate setState, same as ShowLayout's identical pattern:
+  // this is syncing external async data (AppProviders' two independent
+  // fetches) into store-owned state the moment it arrives, not a value
+  // that could instead be derived during render - every subsequent mutation
+  // (markWatched, etc.) further edits this same `sections` state directly.
+  useEffect(() => {
+    if (historyData === null) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSections((prev) => ({ ...prev, watched: historyData.cards, hasMoreWatched: historyData.hasMore }));
+    setHistoryLoaded(true);
+  }, [historyData]);
+
+  useEffect(() => {
+    if (liveTrioData === null) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSections((prev) => ({ ...prev, ...liveTrioData }));
+    setLiveTrioLoaded(true);
+  }, [liveTrioData]);
+
   const [returnHomeSignal, setReturnHomeSignal] = useState(0);
   const [localOverrides, setLocalOverrides] = useState<Map<number, { watched: boolean; watchCount: number }>>(
     new Map()
@@ -377,6 +421,8 @@ export function WatchListStoreProvider({
 
   const value: WatchListStoreValue = {
     sections,
+    historyLoaded,
+    liveTrioLoaded,
     findLiveCard,
     findWatchedIndex,
     findQueuedEpisode,
