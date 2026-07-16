@@ -29,10 +29,10 @@ const eslintConfig = defineConfig([
     "dist/**",
     // Design reference files, not part of the app (see design/README.md):
     "design/**",
-    // One-off Node maintenance/import scripts, run directly via `node
-    // scripts/x.mjs` - not part of the built app, and not worth teaching
-    // this config a Node globals environment just for four files.
-    "scripts/**",
+    // Deno Edge Functions (Deno globals, npm: specifiers) - not valid
+    // against this browser/Node-oriented config; no deno.json exists yet
+    // to lint them separately.
+    "supabase/functions/**",
   ]),
 ]);
 

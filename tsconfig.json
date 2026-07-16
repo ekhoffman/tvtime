@@ -19,5 +19,11 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx", "**/*.mts"],
-  "exclude": ["node_modules"]
+  "exclude": [
+    "node_modules",
+    // Deno Edge Functions (Deno globals, npm: specifiers) - not valid
+    // against this browser/Node-oriented config; no deno.json exists yet
+    // to check them separately.
+    "supabase/functions/**"
+  ]
 }
