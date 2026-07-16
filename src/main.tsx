@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { initPosthog } from "@/lib/posthog/client";
 import { installBugReportListeners } from "@/lib/bugReport/context";
 // Self-hosted (not a Google Fonts <link>) so the font is available
@@ -37,6 +38,8 @@ installBugReportListeners();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );

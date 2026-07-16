@@ -20,6 +20,13 @@ export function initPosthog() {
     session_recording: {
       recordCrossOriginIframes: false,
     },
+    // Catches uncaught exceptions and unhandled promise rejections
+    // automatically (window.onerror / unhandledrejection) and links each one
+    // to the session's replay - errorBoundary.tsx additionally reports React
+    // render-tree crashes explicitly via posthog.captureException, since
+    // those unmount the tree before this autocapture path would otherwise
+    // have anything useful to show the user.
+    capture_exceptions: true,
   });
 }
 
@@ -32,4 +39,16 @@ export function getReplayUrl(): string | null {
   const sessionId = posthog.get_session_id();
   if (!sessionId) return null;
   return `https://us.posthog.com/project/${import.meta.env.VITE_POSTHOG_PROJECT_ID}/replay/${sessionId}`;
+}
+
+// Explicit reporting for errors PostHog's own autocapture can't see - React
+// render-tree crashes unmount the app before window.onerror would otherwise
+// have anything useful to show, so ErrorBoundary calls this directly from
+// componentDidCatch with the component stack attached. Same production-only
+// gate as initPosthog - calling captureException before init (i.e. in dev)
+// is a no-op rather than a throw, but skip it explicitly for clarity/symmetry.
+export function reportError(error: unknown, extra?: Record<string, unknown>) {
+  if (import.meta.env.VITE_APP_ENV !== "production") return;
+  if (!import.meta.env.VITE_POSTHOG_KEY) return;
+  posthog.captureException(error, extra);
 }
