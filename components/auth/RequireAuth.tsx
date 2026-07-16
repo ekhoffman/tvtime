@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { AuthSessionContext } from "@/lib/state/AuthSessionContext";
 import { LoadingScreen } from "@/components/layout/LoadingScreen";
+import { isStandalonePWA } from "@/lib/pwa/isStandalonePWA";
 
 type AuthStatus = "loading" | "authed" | "anon";
 
@@ -15,15 +16,23 @@ type AuthStatus = "loading" | "authed" | "anon";
 // here (client-side) rather than in the Supabase dashboard's own session
 // time-boxing setting, which isn't accessible from this environment/may
 // not be available on every plan tier - this works regardless.
-const MAX_SESSION_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+//
+// The installed (home-screen) PWA gets a much longer cap than a regular
+// browser tab: it's a single device-bound app icon rather than one of
+// potentially many browser tabs/profiles, so the "lost/shared device"
+// risk this guards against is lower, and re-entering credentials every two
+// weeks on a phone you use daily is much more annoying than on desktop.
+const MAX_SESSION_AGE_MS_BROWSER = 14 * 24 * 60 * 60 * 1000;
+const MAX_SESSION_AGE_MS_PWA = 90 * 24 * 60 * 60 * 1000;
 
 // session.user.last_sign_in_at updates only on a real sign-in (entering
 // credentials), not on every silent token refresh - exactly "how long ago
-// did the user actually log in," which is what the 14-day cap should track.
+// did the user actually log in," which is what the cap above should track.
 function isSessionTooOld(session: Session): boolean {
   const lastSignInAt = session.user.last_sign_in_at;
   if (!lastSignInAt) return false;
-  return Date.now() - new Date(lastSignInAt).getTime() > MAX_SESSION_AGE_MS;
+  const maxAge = isStandalonePWA() ? MAX_SESSION_AGE_MS_PWA : MAX_SESSION_AGE_MS_BROWSER;
+  return Date.now() - new Date(lastSignInAt).getTime() > maxAge;
 }
 
 // Replaces middleware.ts's redirect gating. Session refresh (the other half

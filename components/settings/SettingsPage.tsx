@@ -8,10 +8,12 @@ import { SettingsGroup } from "@/components/settings/SettingsGroup";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import { useTheme } from "@/lib/theme/ThemeProvider";
 import { createClient } from "@/lib/supabase/client";
+import { useAppUpdate } from "@/lib/pwa/AppUpdateProvider";
 import { version } from "@/package.json";
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
+  const { updateAvailable, applyUpdate } = useAppUpdate();
   const navigate = useNavigate();
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
@@ -79,9 +81,25 @@ export function SettingsPage() {
           <SettingsRow label="Streaming Services" isLast />
         </SettingsGroup>
 
-        <p className="mt-4 text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>
-          Version {version}
-        </p>
+        {updateAvailable ? (
+          <div className="mt-4 flex flex-col items-center gap-2">
+            <p className="text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>
+              Version {version} · a new version is available
+            </p>
+            <button
+              type="button"
+              onClick={applyUpdate}
+              className="rounded-full px-4 py-1.5 text-xs font-semibold"
+              style={{ background: "var(--color-accent)", color: "#fff" }}
+            >
+              Refresh to Update
+            </button>
+          </div>
+        ) : (
+          <p className="mt-4 text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>
+            Version {version}
+          </p>
+        )}
       </div>
 
       <ChangePasswordModal open={changePasswordOpen} onClose={() => setChangePasswordOpen(false)} />

@@ -20,6 +20,12 @@ export default defineConfig({
     VitePWA({
       manifest: false,
       registerType: "autoUpdate",
+      // Registered by hand via the virtual:pwa-register/react hook (see
+      // lib/pwa/AppUpdateProvider.tsx) instead of the plugin's own injected
+      // script, so the app can know when a new service worker is waiting -
+      // needed to show an "update available" indicator/refresh button and
+      // to auto-apply the update when the app is foregrounded again.
+      injectRegister: false,
       includeAssets: ["icon.svg", "apple-touch-icon.png", "icons/*.png"],
       workbox: {
         // Only same-origin build output (JS/CSS/fonts/icons) is precached -

@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { Location } from "react-router-dom";
 import { ThemeProvider } from "@/lib/theme/ThemeProvider";
+import { AppUpdateProvider } from "@/lib/pwa/AppUpdateProvider";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { LoginPage } from "@/components/auth/LoginPage";
 import { TabsLayout } from "@/components/layout/TabsLayout";
@@ -17,9 +18,11 @@ import { AppProviders } from "./AppProviders";
 export function App() {
   return (
     <BrowserRouter>
-      <ThemeProvider>
-        <AppRoutes />
-      </ThemeProvider>
+      <AppUpdateProvider>
+        <ThemeProvider>
+          <AppRoutes />
+        </ThemeProvider>
+      </AppUpdateProvider>
     </BrowserRouter>
   );
 }
