@@ -17,3 +17,9 @@ See `tv-tracker-prd.md` for the full product spec, `design/` for design referenc
 - Run `npm run lint` and `npx tsc --noEmit` before opening the PR; fix anything they surface in your own change before finishing.
 - Open the pull request as a **draft**, with a two-part description: a plain-language "What changed and why" section a non-engineer could read, followed by a "Code changes" section with technical detail.
 - If you cannot confidently fix the issue (unclear repro, needs a product decision, etc.), say so in a comment on the issue instead of guessing or opening a low-confidence PR.
+
+## Test account
+
+`.env.test` (gitignored, not committed) holds `TEST_USER_EMAIL`/`TEST_USER_PASSWORD` for a dedicated Supabase auth user (`playwright-test@tvtimetravel.dev`) used for live/browser verification and future Playwright tests. It's a real row in the production `auth.users`/`auth.identities` tables (there's no separate staging project), created directly via SQL (`crypt()`/`gen_salt('bf')` against `auth.users`, plus a matching `auth.identities` row) rather than the signup flow, so it starts pre-confirmed with no inbox needed.
+
+It's seeded with `tracked_shows`/`watched_episodes` rows against a few real, already-cached shows (Hacks, The Pitt, Silo - picked for enough seasons/episodes to give a Show Detail page real scroll height) at roughly 50% watched each - synthetic progress, not copied from any real user's account. If this data ever needs resetting or extending (e.g. a Playwright suite wants a specific state), regenerate it with SQL against those two tables keyed on this user's id rather than hand-editing through the UI.

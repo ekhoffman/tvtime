@@ -47,7 +47,29 @@
       })();
     </script>
   </head>
-  <body class="flex h-full flex-col overflow-x-hidden overscroll-x-none font-sans">
+  <body class="flex h-full flex-col overscroll-x-none font-sans">
+    <!-- No overflow-x-hidden here (html below already enforces it, and is
+         the element that actually owns document/viewport scrolling) - body
+         used to carry its own redundant copy as "harmless defense-in-depth"
+         per the comment below, but it wasn't harmless: per the CSS overflow
+         spec, an element with one axis pinned to a non-"visible" value has
+         its other axis's "visible" *computed* value forced to "auto"
+         instead (this isn't just a rendering quirk - `overflow-y: visible`
+         explicitly set on body still resolves to "auto" here, confirmed via
+         getComputedStyle). Combined with body's own explicit h-full height
+         below, that silently turned body into a second, viewport-clipped
+         scroll container of its own - a real scroll gesture kept moving
+         body.scrollTop just fine (so the page still visually scrolled
+         normally), but window.scrollY/scrollTo, which ShowHeader's collapse
+         logic and EpisodesView's scroll-into-view actually read/drive,
+         stayed stuck at 0 the whole time, since all the scrolling was being
+         consumed by body a level below where window/document could see it.
+         Dropping it from body removes that accidental second scroll
+         container and restores real document-level scrolling for every
+         route that relies on it (see the note below) - TabsLayout's and
+         SettingsPage's own routes are unaffected either way, since both
+         already scroll via their own explicit overflow-y-auto inner div,
+         not this element. -->
     <!-- h-full (not min-h-full) matters: min-height is only a floor, so
          body was still free to grow taller than the viewport to fit its
          content - which left nothing in the html/body/#root chain actually
@@ -65,9 +87,11 @@
          axis here - other routes (Show Detail, Settings) still rely on real
          document-level vertical scrolling, which this must not break. The
          X axis is a different story: this app has no legitimate horizontal
-         scroll anywhere, so overflow-x-hidden (both here and on <html>
-         above) plus overscroll-x-none stay as harmless defense-in-depth,
-         though they turned out NOT to be the fix for a reported "can pan
+         scroll anywhere, so overflow-x-hidden on <html> above plus
+         overscroll-x-none here stay as harmless defense-in-depth (body's
+         own copy of overflow-x-hidden turned out not to be harmless at all -
+         see the comment above this element for why it was removed),
+         though none of this turned out to be the fix for a reported "can pan
          left/right briefly on load" bug - that turned out to be a wrong
          initial zoom level, not an actual overflow, fixed instead by the
          viewport meta tag above. -->
