@@ -1,20 +1,34 @@
 import { test, expect } from "@playwright/test";
 
-// Regression coverage for a Watch List load-order bug: History (Watched)
-// used to render its own skeleton (and then real cards) independently of
-// the "live trio" (Watch Next/Watch Later/Not Started) - since History
-// often resolves first, real watched history could flash at the top of an
-// unscrolled page before the mount effect scrolled down to Watch Next.
-// Fixed by having History render nothing at all until the live trio is
-// equally ready, so only the Watch Next section (plus its own pill-label
-// skeleton, see SectionLabelSkeleton in components/ui/SectionLabel.tsx) ever
-// shows a loading state.
-test("Watch List shows no History skeleton, and a Watch Next label skeleton, while loading", async ({ page }) => {
-  // Delays every Supabase REST call so the loading state is observable long
-  // enough to assert against, instead of racing a warm dev server's
-  // near-instant response.
+// Regression coverage for two Watch List load-order bugs, both in how
+// History (Watched) and the "live trio" (Watch Next/Watch Later/Not
+// Started) resolve independently (see WatchListStore's historyLoaded/
+// liveTrioLoaded):
+//
+// 1. History used to render its own skeleton (and then real cards)
+//    regardless of the live trio's state - since History often resolves
+//    first, real watched history could flash at the top of an unscrolled
+//    page before the mount effect scrolled down to Watch Next. Fixed by
+//    giving History no skeleton of its own and keeping it invisible until
+//    the live trio is equally ready.
+// 2. That first fix then broke the scroll-to-Watch-Next "jump" itself: History
+//    was gated out of the DOM entirely until `ready`, so the mount effect's
+//    scrollToTarget measured watchNextRef's position BEFORE History's real
+//    height existed - landing the jump on History instead of Watch Next once
+//    History's content popped in afterward. Fixed by mounting History as soon
+//    as historyLoaded (not `ready`) and only toggling its visibility, so its
+//    real height is already in the DOM when the scroll math runs (see
+//    WatchListView.tsx's combined "relative" wrapper for the full
+//    explanation).
+test("Watch List shows only a Watch Next skeleton while loading, then lands scrolled to Watch Next", async ({
+  page,
+}) => {
+  // History resolves well before the live trio - the exact staggering that
+  // exposed both bugs above (a same-speed delay for both requests wasn't
+  // enough to reproduce bug 2 during manual testing).
   await page.route("**/rest/v1/**", async (route) => {
-    await new Promise((r) => setTimeout(r, 1500));
+    const isHistoryish = route.request().url().includes("watched_episodes");
+    await new Promise((r) => setTimeout(r, isHistoryish ? 300 : 1500));
     await route.continue();
   });
 
@@ -24,15 +38,21 @@ test("Watch List shows no History skeleton, and a Watch Next label skeleton, whi
   // loading...
   await expect(page.getByTestId("section-label-skeleton")).toBeVisible();
 
-  // ...but History never gets a skeleton of its own - the only card
-  // skeletons on the page belong to the live trio's placeholder block, which
-  // renders exactly SKELETON_COUNT (6) of them. If History regressed back to
-  // rendering its own skeleton set alongside it, this count would double.
+  // ...but History never gets a skeleton of its own, nor leaks its real
+  // content early - the only card skeletons on the page belong to the live
+  // trio's placeholder block, which renders exactly SKELETON_COUNT (6) of
+  // them. If History regressed back to rendering its own skeleton (or its
+  // real cards) alongside it, this count would change.
   const cardSkeletons = page.locator(".animate-pulse.rounded-card");
   await expect(cardSkeletons).toHaveCount(6);
 
   // Once real data lands, the skeletons are replaced by the real "Watch
-  // Next" pill label and cards.
-  await expect(page.getByText("Watch Next", { exact: true })).toBeVisible({ timeout: 10_000 });
+  // Next" pill label and cards - and critically, without any manual
+  // scrolling, that label must already be within the viewport (not just
+  // "visible" in Playwright's CSS sense, which off-screen elements satisfy
+  // too) - this is what bug 2 above broke.
+  const watchNextLabel = page.getByText("Watch Next", { exact: true });
+  await expect(watchNextLabel).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("section-label-skeleton")).not.toBeVisible();
+  await expect(watchNextLabel).toBeInViewport();
 });

@@ -227,63 +227,22 @@ export function WatchListView() {
 
   return (
     <div className="px-5 pb-10 pt-3.5">
-      {/* History (Watched) renders nothing at all until both historyLoaded
-          and ready - unlike the live trio below, it gets no skeleton of its
-          own (there's no "Watch History" loading state worth showing). It
-          still waits on `ready`, not just historyLoaded, so it can't render
-          before the live trio's scroll-to-Watch-Next effect has run -
-          otherwise real watched history would flash at the top of an
-          unscrolled page for a frame before the jump down. */}
-      {historyLoaded && ready && (
-        <>
-          {(sections.hasMoreWatched || sections.watched.length > visibleWatched) && (
-            // Older watched episodes live above (scroll up from) what's currently
-            // loaded, since this section is oldest-first with the most recent at
-            // the bottom - so "load more" belongs at the top, not the bottom.
-            // Shown either when there's more history on the server
-            // (hasMoreWatched) or when there's already-loaded history just
-            // hidden by the visibleWatched cap below - clicking always reveals
-            // more of what's already loaded first, only hitting the network if
-            // genuinely needed (loadMoreWatched has no hasMoreWatched guard of
-            // its own, so calling it unconditionally here would waste a
-            // request once the server truly has nothing more to give).
-            <ShowMoreButton
-              onClick={() => {
-                setVisibleWatched((n) => n + WATCHED_VISIBLE_PAGE_SIZE);
-                if (sections.hasMoreWatched) store.loadMoreWatched();
-              }}
-              disabled={store.loadingMoreWatched}
-              loading={store.loadingMoreWatched}
-              dimmed
-            />
-          )}
-          {/* Sliced to the most recent visibleWatched entries (this section is
-              oldest-first - see WATCHED_VISIBLE_PAGE_SIZE's comment) instead of
-              rendering every loaded entry, so this section's height stays
-              roughly constant instead of growing forever. watchedStartIndex
-              (computed above) converts the slice-local `i` back to
-              sections.watched's real index before handing it to handleToggle,
-              which reads sections[section][index] directly against the FULL
-              array - an unconverted slice-local index silently operated on a
-              totally different (much older) entry than whatever card was
-              actually tapped, corrupting watch history instead of unwatching
-              the intended episode. */}
-          {sections.watched.slice(watchedStartIndex).map((card, i) => (
-            <ShowCard
-              key={card.episode.id}
-              card={card}
-              onToggleWatched={() => handleToggle("watched", watchedStartIndex + i)}
-            />
-          ))}
-        </>
-      )}
-
-      {/* Watch Next/Watch Later/Not Started - always resolve together (see
-          liveTrioLoaded), and their mount-time scroll-to-target measurement
-          (the mount effect above) needs a real, stable DOM position to land
-          on, hence the same skeleton-overlay/visibility trick this whole
-          page used to apply globally, now scoped to just this region so
-          History above isn't held hostage to it. */}
+      {/* History and the live trio (Watch Next/Watch Later/Not Started)
+          share one wrapper here so the skeleton overlay below (absolutely
+          positioned at inset:0 of THIS div) always lands at the very top,
+          regardless of how tall History's real content ends up being.
+          History mounts as soon as historyLoaded is true - same as the live
+          trio mounting on liveTrioLoaded - but both stay invisible (not
+          skeleton'd) until `ready`, via the shared visibility toggle below.
+          Mounting History early (rather than gating it on `ready` too) is
+          what keeps it OUT of the DOM-height calculation the mount effect's
+          scrollToTarget relies on from going stale: that effect measures
+          watchNextRef's position while still inside the same layout effect
+          that flips `ready`, so if History's real height weren't already
+          present in the DOM at that moment, the scroll target would be
+          computed against a shorter page than the one the user actually
+          sees once History's content pops in - landing the "jump" on
+          History instead of Watch Next. */}
       <div className="relative">
         {!ready && (
           <div className="absolute inset-0">
@@ -294,6 +253,49 @@ export function WatchListView() {
           </div>
         )}
         <div style={{ visibility: ready ? "visible" : "hidden" }}>
+          {historyLoaded && (
+            <>
+              {(sections.hasMoreWatched || sections.watched.length > visibleWatched) && (
+                // Older watched episodes live above (scroll up from) what's currently
+                // loaded, since this section is oldest-first with the most recent at
+                // the bottom - so "load more" belongs at the top, not the bottom.
+                // Shown either when there's more history on the server
+                // (hasMoreWatched) or when there's already-loaded history just
+                // hidden by the visibleWatched cap below - clicking always reveals
+                // more of what's already loaded first, only hitting the network if
+                // genuinely needed (loadMoreWatched has no hasMoreWatched guard of
+                // its own, so calling it unconditionally here would waste a
+                // request once the server truly has nothing more to give).
+                <ShowMoreButton
+                  onClick={() => {
+                    setVisibleWatched((n) => n + WATCHED_VISIBLE_PAGE_SIZE);
+                    if (sections.hasMoreWatched) store.loadMoreWatched();
+                  }}
+                  disabled={store.loadingMoreWatched}
+                  loading={store.loadingMoreWatched}
+                  dimmed
+                />
+              )}
+              {/* Sliced to the most recent visibleWatched entries (this section is
+                  oldest-first - see WATCHED_VISIBLE_PAGE_SIZE's comment) instead of
+                  rendering every loaded entry, so this section's height stays
+                  roughly constant instead of growing forever. watchedStartIndex
+                  (computed above) converts the slice-local `i` back to
+                  sections.watched's real index before handing it to handleToggle,
+                  which reads sections[section][index] directly against the FULL
+                  array - an unconverted slice-local index silently operated on a
+                  totally different (much older) entry than whatever card was
+                  actually tapped, corrupting watch history instead of unwatching
+                  the intended episode. */}
+              {sections.watched.slice(watchedStartIndex).map((card, i) => (
+                <ShowCard
+                  key={card.episode.id}
+                  card={card}
+                  onToggleWatched={() => handleToggle("watched", watchedStartIndex + i)}
+                />
+              ))}
+            </>
+          )}
           {liveTrioLoaded && (
             <>
               {sections.watchNext.length > 0 && (
