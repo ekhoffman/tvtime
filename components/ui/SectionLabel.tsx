@@ -31,3 +31,22 @@ export function SectionLabel({
     </div>
   );
 }
+
+// Placeholder for the "Watch Next" pill label, shown while the live trio is
+// loading so the skeleton block's height already accounts for the label -
+// otherwise it pops in on top of the skeleton cards once real content
+// arrives, shifting everything below it down. Unlike CardSkeleton's bars
+// (which use --color-bg against a contrasting --color-card card surface),
+// this pill sits directly on the page background, so it needs its own
+// contrasting fill - --color-bg here would be invisible against itself.
+export function SectionLabelSkeleton() {
+  return (
+    <div className="mb-2 flex justify-center">
+      <div
+        data-testid="section-label-skeleton"
+        className="h-6 w-28 animate-pulse rounded-full"
+        style={{ background: "var(--color-chip-bg)" }}
+      />
+    </div>
+  );
+}

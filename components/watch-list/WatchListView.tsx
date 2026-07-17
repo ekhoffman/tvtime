@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { SectionLabel } from "@/components/ui/SectionLabel";
+import { SectionLabel, SectionLabelSkeleton } from "@/components/ui/SectionLabel";
 import { ShowCard } from "./ShowCard";
 import { WatchListCardSkeleton } from "./WatchListCardSkeleton";
 import { RewatchModal } from "@/components/ui/RewatchModal";
@@ -227,12 +227,14 @@ export function WatchListView() {
 
   return (
     <div className="px-5 pb-10 pt-3.5">
-      {/* History (Watched) renders independently of the live trio below -
-          real cards the moment historyLoaded flips, a skeleton until then.
-          Unlike the live trio, this region has no scroll target to measure
-          against, so it doesn't need the ready/visibility trick - it can
-          just swap in directly. */}
-      {historyLoaded ? (
+      {/* History (Watched) renders nothing at all until both historyLoaded
+          and ready - unlike the live trio below, it gets no skeleton of its
+          own (there's no "Watch History" loading state worth showing). It
+          still waits on `ready`, not just historyLoaded, so it can't render
+          before the live trio's scroll-to-Watch-Next effect has run -
+          otherwise real watched history would flash at the top of an
+          unscrolled page for a frame before the jump down. */}
+      {historyLoaded && ready && (
         <>
           {(sections.hasMoreWatched || sections.watched.length > visibleWatched) && (
             // Older watched episodes live above (scroll up from) what's currently
@@ -274,8 +276,6 @@ export function WatchListView() {
             />
           ))}
         </>
-      ) : (
-        Array.from({ length: SKELETON_COUNT }, (_, i) => <WatchListCardSkeleton key={`history-${i}`} />)
       )}
 
       {/* Watch Next/Watch Later/Not Started - always resolve together (see
@@ -287,6 +287,7 @@ export function WatchListView() {
       <div className="relative">
         {!ready && (
           <div className="absolute inset-0">
+            <SectionLabelSkeleton />
             {Array.from({ length: SKELETON_COUNT }, (_, i) => (
               <WatchListCardSkeleton key={`live-${i}`} />
             ))}
