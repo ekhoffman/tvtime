@@ -11,7 +11,7 @@ import { ShowRewatchModal } from "@/components/ui/ShowRewatchModal";
 import { OverflowMenu } from "./OverflowMenu";
 import { ShowStatusBadge } from "./ShowStatusBadge";
 import { ShowTabs } from "./ShowTabs";
-import { findResumePoint, resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
+import { findResumePoint, isShowFullyWatched, resolveSeason, useWatchListStore } from "@/lib/state/WatchListStore";
 import type { Episode, Season, Show } from "@/lib/data/types";
 
 // Approximate rendered height of the fixed collapsed bar below (badge row +
@@ -21,20 +21,6 @@ import type { Episode, Season, Show } from "@/lib/data/types";
 // since that bar renders `display: none` until then and can't be measured
 // directly.
 export const COLLAPSED_HEADER_CLEARANCE_PX = 160;
-
-// Seasons with real per-episode data resolve against the shared store (so
-// this always agrees with the Episodes tab); seasons with none (e.g. older,
-// already fully-watched seasons with no live Watch List card) just trust
-// their own declared counts, same as resolveSeason does per-season.
-function isShowFullyWatched(seasons: Season[], store: ReturnType<typeof useWatchListStore>): boolean {
-  return seasons.every((season) => {
-    const resolved = resolveSeason(season, store);
-    // episodeCount > 0 guard: see SeasonRow's identical guard - without it a
-    // 0/0 season (no episode data yet) trivially satisfies every() for the
-    // whole show, same trap as the per-season check this mirrors.
-    return resolved.episodeCount > 0 && resolved.watchedCount >= resolved.episodeCount;
-  });
-}
 
 // Where a fresh rewatch should start: unlike findResumePoint (first
 // *unwatched* episode, used for resuming a re-tracked show), a rewatch
