@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Checkmark } from "@/components/ui/Checkmark";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { Poster } from "@/components/ui/Poster";
@@ -88,12 +88,31 @@ const OverflowIcon = () => (
 // why that structure (fixed positioning + visibility, not a single toggled
 // tree) is the hard-won fix, not an accident to clean up.
 function BackButton({ size, className }: { size: number; className?: string }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  // Hardcoding `to="/"` sent every Back tap to the Watch List regardless of
+  // where the show was opened from - most visibly wrong from Search, whose
+  // results (SearchResultRow) link here with no location.state of their own,
+  // so there was nothing else to fall back to without this. `location.key`
+  // is "default" only for the entry the app was loaded/refreshed on (no
+  // in-app history to go back to, e.g. a deep link straight to /show/:id) -
+  // anywhere else it's safe to actually go back, landing on whatever tab
+  // (Search or Watch List) the user came from, same as EpisodeModal's
+  // navigate(-1) close.
+  function handleBack() {
+    if (location.key === "default") {
+      navigate("/");
+    } else {
+      navigate(-1);
+    }
+  }
+
   return (
-    <Link to="/" aria-label="Back" className={className}>
+    <button type="button" onClick={handleBack} aria-label="Back" className={className}>
       <CircleIconButton size={size} background="var(--color-accent)">
         <BackIcon />
       </CircleIconButton>
-    </Link>
+    </button>
   );
 }
 
