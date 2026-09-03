@@ -32,10 +32,18 @@ const POPULAR_SHOW_IDS = [
 // there's no reason to re-pay ~9 requests per show (ensureShowCached +
 // getShowDetail's own query batch) on every single Search tab visit, only
 // for SearchView to then discard most of the result. Deliberately does NOT
-// cache the tracked-status filtering itself (see getPopularShowCandidates'
+// cache the tracked-status *filtering* itself (see getPopularShowCandidates'
 // caller in SearchView.tsx) - tracking one of these shows should make it
 // disappear from the shelf immediately, which needs a live check against the
-// store, not a snapshot baked in at fetch time.
+// store, not a snapshot baked in at fetch time. The `tracked` value on each
+// candidate below is still real (from getShowDetail's own authoritative
+// tracked_shows lookup, same source ShowHeader uses) - the caller needs it
+// once, up front, to reconcile the store the same way ShowHeader/
+// EpisodeSheetContent do on their own mount (see WatchListStore's
+// reconcileTrackedFromServer), since isShowTracked's own bookkeeping only
+// covers sections currently loaded client-side (the live trio + whichever
+// page of Watched history has been fetched) and otherwise has no way to know
+// about a show tracked outside of those until something reconciles it.
 let cachedCandidates: Promise<SearchResult[]> | null = null;
 
 async function fetchCandidates(userId: string): Promise<SearchResult[]> {
@@ -52,7 +60,7 @@ async function fetchCandidates(userId: string): Promise<SearchResult[]> {
       posterUrl: show.posterUrl,
       network: show.network,
       year: show.year,
-      tracked: false,
+      tracked: show.watchStatus === "Watching",
       complete: false,
     }));
 }

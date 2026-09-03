@@ -89,7 +89,16 @@ export function SearchView() {
     setPopularError(false);
     getPopularShowCandidates(userId)
       .then((r) => {
-        if (active) setPopularCandidates(r);
+        if (!active) return;
+        // Reconcile the store with each candidate's real tracked status up
+        // front - isShowTracked's own bookkeeping only covers sections
+        // already loaded client-side (the live trio + whichever page of
+        // Watched history has been fetched), so without this a show tracked
+        // outside those reads as untracked here until the user happens to
+        // visit its Show Detail page directly (same fix ShowHeader and
+        // EpisodeSheetContent apply on their own mount).
+        r.forEach((candidate) => store.reconcileTrackedFromServer(candidate.id, candidate.tracked));
+        setPopularCandidates(r);
       })
       .catch(() => {
         if (active) setPopularError(true);
@@ -97,6 +106,7 @@ export function SearchView() {
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, popularRetryToken]);
 
   // Excluding already-tracked shows here (against live store state) rather
