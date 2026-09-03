@@ -92,6 +92,25 @@ export function resolveSeason(season: Season, store: EpisodeWatchSource): Season
   return { ...season, episodes, watchedCount, progressTotal };
 }
 
+// Seasons with real per-episode data resolve against the shared store (so
+// this always agrees with the Episodes tab); seasons with none (e.g. older,
+// already fully-watched seasons with no live Watch List card) just trust
+// their own declared counts, same as resolveSeason does per-season.
+export function isShowFullyWatched(seasons: Season[], store: EpisodeWatchSource): boolean {
+  // seasons.length guard: Array.prototype.every() vacuously returns true on
+  // an empty array, so a brand-new/episode-less show (no seasons yet at all)
+  // would otherwise trivially read as fully watched - the same trap as the
+  // per-season 0/0 case below, just one level up.
+  if (seasons.length === 0) return false;
+  return seasons.every((season) => {
+    const resolved = resolveSeason(season, store);
+    // episodeCount > 0 guard: see SeasonRow's identical guard - without it a
+    // 0/0 season (no episode data yet) trivially satisfies every() for the
+    // whole show, same trap as the per-season check this mirrors.
+    return resolved.episodeCount > 0 && resolved.watchedCount >= resolved.episodeCount;
+  });
+}
+
 // Where a show should resume when (re-)added to the Watch List: the first
 // unwatched episode across all seasons with real per-episode data, in air
 // order. Resolving against the store first (not just each season's own

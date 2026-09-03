@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findResumePoint, resolveEpisodeWatchCount, resolveEpisodeWatched, resolveSeason } from "@/lib/state/watch-list-derivations";
+import { findResumePoint, isShowFullyWatched, resolveEpisodeWatchCount, resolveEpisodeWatched, resolveSeason } from "@/lib/state/watch-list-derivations";
 import type { EpisodeWatchSource } from "@/lib/state/watch-list-derivations";
 import type { EpisodeWithWatchState, Season } from "@/lib/data/types";
 
@@ -152,6 +152,33 @@ describe("resolveSeason", () => {
   it("returns the season unchanged when it has no episodes", () => {
     const s = season([], { episodeCount: 0 });
     expect(resolveSeason(s, source())).toBe(s);
+  });
+});
+
+describe("isShowFullyWatched", () => {
+  // Regression for issue #12: a brand-new/episode-less show (nothing has
+  // aired or been catalogued yet, so it has zero seasons) was reading as
+  // "Watched" with a pre-checked show-level checkmark on Show Detail, purely
+  // because Array.prototype.every() vacuously returns true on an empty
+  // array - the same trap resolveSeason's 0/0 guard exists for, one level up.
+  it("is false for a show with no seasons at all", () => {
+    expect(isShowFullyWatched([], source())).toBe(false);
+  });
+
+  it("is false for a show whose only season has no episode data yet", () => {
+    const s = season([], { episodeCount: 0 });
+    expect(isShowFullyWatched([s], source())).toBe(false);
+  });
+
+  it("is false when at least one episode is unwatched", () => {
+    const s = season([episode(1, { watched: true }), episode(2, { watched: false })]);
+    expect(isShowFullyWatched([s], source())).toBe(false);
+  });
+
+  it("is true when every season is fully watched", () => {
+    const s1 = season([episode(1, { watched: true })], { number: 1 });
+    const s2 = season([episode(2, { watched: true })], { number: 2 });
+    expect(isShowFullyWatched([s1, s2], source())).toBe(true);
   });
 });
 

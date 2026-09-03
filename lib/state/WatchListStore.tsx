@@ -32,7 +32,7 @@ import {
 export type { SectionKey } from "@/lib/state/watch-list-reducers";
 // Re-exported so no consumer's import path changes - see
 // watch-list-derivations.ts for the pure implementations and why they moved.
-export { findResumePoint, resolveEpisodeWatchCount, resolveEpisodeWatched, resolveSeason } from "@/lib/state/watch-list-derivations";
+export { findResumePoint, isShowFullyWatched, resolveEpisodeWatchCount, resolveEpisodeWatched, resolveSeason } from "@/lib/state/watch-list-derivations";
 
 export type WatchListStoreValue = {
   sections: WatchListSections;
