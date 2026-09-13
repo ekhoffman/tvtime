@@ -1,22 +1,48 @@
-import { describe, expect, it, vi, afterEach } from "vitest";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import { getAdjacentEpisodeIds, hasAired, today } from "@/lib/data/episode-utils";
 import type { EpisodeDetail } from "@/lib/data/types";
 
+// today()/hasAired() are meant to read against the viewer's *local* calendar
+// day (see episode-utils.ts's comment), so these tests pin TZ explicitly
+// rather than trusting whatever timezone happens to run the suite - a UTC
+// CI box would otherwise never catch a UTC-vs-local regression here.
 describe("today", () => {
-  afterEach(() => {
-    vi.useRealTimers();
+  const originalTZ = process.env.TZ;
+
+  beforeEach(() => {
+    process.env.TZ = "America/Los_Angeles";
   });
 
-  it("returns a date-only string in UTC", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    process.env.TZ = originalTZ;
+  });
+
+  it("returns a date-only string in the viewer's local calendar day", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-05T23:30:00Z"));
+    vi.setSystemTime(new Date("2026-07-05T19:00:00Z")); // noon PDT
+    expect(today()).toBe("2026-07-05");
+  });
+
+  it("does not roll over to tomorrow just because UTC already has", () => {
+    // Regression for the Lioness/Vigil bug report: 8pm PDT on the 5th is
+    // already 3am UTC on the 6th, but it's still "the 5th" to the viewer.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-06T03:00:00Z")); // 8pm PDT on the 5th
     expect(today()).toBe("2026-07-05");
   });
 });
 
 describe("hasAired", () => {
+  const originalTZ = process.env.TZ;
+
+  beforeEach(() => {
+    process.env.TZ = "America/Los_Angeles";
+  });
+
   afterEach(() => {
     vi.useRealTimers();
+    process.env.TZ = originalTZ;
   });
 
   it("treats an empty airdate as not aired", () => {
@@ -25,19 +51,28 @@ describe("hasAired", () => {
 
   it("treats a past date as aired", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-05T00:00:00Z"));
+    vi.setSystemTime(new Date("2026-07-05T19:00:00Z")); // noon PDT on the 5th
     expect(hasAired("2026-07-01")).toBe(true);
   });
 
   it("treats today as aired", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-05T12:00:00Z"));
+    vi.setSystemTime(new Date("2026-07-05T19:00:00Z")); // noon PDT on the 5th
     expect(hasAired("2026-07-05")).toBe(true);
   });
 
   it("treats a future date as not aired", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-05T00:00:00Z"));
+    vi.setSystemTime(new Date("2026-07-05T19:00:00Z")); // noon PDT on the 5th
+    expect(hasAired("2026-07-06")).toBe(false);
+  });
+
+  it("does not treat an episode airing later today (local) as already aired just because UTC has crossed midnight", () => {
+    // Same regression as above, exercised through hasAired: an 8pm-PDT
+    // viewer whose UTC clock has already ticked into the 6th shouldn't see
+    // a "the 6th" episode as aired yet.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-06T03:00:00Z")); // 8pm PDT on the 5th
     expect(hasAired("2026-07-06")).toBe(false);
   });
 });
