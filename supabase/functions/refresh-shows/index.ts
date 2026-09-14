@@ -49,6 +49,33 @@ function toDateOrNull(value: string | null | undefined): string | null {
   return value || null;
 }
 
+// Both pre-batch queries below (tracked_shows, shows) occasionally fail with
+// a bare "Gateway Timeout" that has nothing to do with query cost - they're
+// a handful of trivial, well-indexed rows (under 1,000 total). Confirmed via
+// Supabase's own logs: PostgREST's Warp server logs "Thread killed by
+// timeout manager" for these at the exact same timestamps, with no
+// corresponding slow query, lock contention, or connection-pool exhaustion
+// anywhere in postgres_logs - this is a transient platform-side hiccup, not
+// something our schema/indexes can fix. Since each hiccup fails the *entire*
+// run (every show in the batch, not just one), and a retry a few hundred ms
+// later reliably succeeds, a short retry here is cheap insurance against it
+// turning a whole 5-minute tick into three days of "ATTENTION NEEDED"
+// emails. Deliberately narrow: refreshShow's own per-show TVMaze/upsert
+// calls are NOT wrapped in this - those already have per-show failure
+// tracking via Promise.allSettled below and shouldn't get a second retry
+// layer on top of that.
+async function withRetry<T>(
+  fn: () => Promise<{ data: T; error: { message: string } | null }>,
+  attempts = 3,
+): Promise<{ data: T; error: { message: string } | null }> {
+  let result = await fn();
+  for (let attempt = 1; attempt < attempts && result.error; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+    result = await fn();
+  }
+  return result;
+}
+
 async function tvMazeGet<T>(path: string): Promise<T | null> {
   const res = await fetch(`${TVMAZE_BASE}${path}`);
   if (res.status === 404) return null;
@@ -134,10 +161,9 @@ Deno.serve(async () => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   );
 
-  const { data: trackedRows, error: trackedError } = await supabase
-    .from("tracked_shows")
-    .select("show_id")
-    .is("removed_at", null);
+  const { data: trackedRows, error: trackedError } = await withRetry(() =>
+    supabase.from("tracked_shows").select("show_id").is("removed_at", null),
+  );
   if (trackedError) {
     await supabase.from("refresh_job_runs").insert({
       tracked_shows: 0,
@@ -156,11 +182,13 @@ Deno.serve(async () => {
   const showIds = [...new Set((trackedRows ?? []).map((r) => r.show_id as number))];
 
   const { data: showRows, error: showsError } = showIds.length
-    ? await supabase
-        .from("shows")
-        .select("id, status, ended, tvmaze_updated_at")
-        .in("id", showIds)
-        .order("tvmaze_updated_at", { ascending: true }) // stalest first
+    ? await withRetry(() =>
+        supabase
+          .from("shows")
+          .select("id, status, ended, tvmaze_updated_at")
+          .in("id", showIds)
+          .order("tvmaze_updated_at", { ascending: true }), // stalest first
+      )
     : { data: [], error: null };
   if (showsError) {
     await supabase.from("refresh_job_runs").insert({
