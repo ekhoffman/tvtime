@@ -14,7 +14,7 @@ import { version } from "@/package.json";
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
-  const { updateAvailable, applyUpdate } = useAppUpdate();
+  const { updateAvailable, latestVersion, applyUpdate } = useAppUpdate();
   const navigate = useNavigate();
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
@@ -87,14 +87,23 @@ export function SettingsPage() {
         {updateAvailable ? (
           <div className="mt-4 flex flex-col items-center gap-2">
             <p className="text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>
-              Version {version} · a new version is available
+              Version {version} · {latestVersion && latestVersion !== version ? `${latestVersion} is available` : "a new version is available"}
             </p>
             <button
               type="button"
               onClick={applyUpdate}
-              className="rounded-full px-4 py-1.5 text-xs font-semibold"
+              className="flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold"
               style={{ background: "var(--color-accent)", color: "#fff" }}
             >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
               Refresh to Update
             </button>
           </div>

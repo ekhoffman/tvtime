@@ -1,0 +1,45 @@
+export type BuildInfo = { version: string; commit: string };
+
+// This build's own identity, baked in at build time (see vite.config.ts).
+export const CURRENT_BUILD: BuildInfo = {
+  version: __APP_VERSION__,
+  commit: import.meta.env.VITE_COMMIT_SHA,
+};
+
+// "local" is what a non-Cloudflare build (dev server, local `vite build`)
+// reports - there's no deployed build to compare against, so never nag.
+export function isOutdated(current: BuildInfo, latest: BuildInfo | null): boolean {
+  if (!latest) return false;
+  if (current.commit === "local" || latest.commit === "local") return false;
+  return current.commit !== latest.commit;
+}
+
+// The newest deployed build, or null if it can't be determined (offline, or
+// a host that serves index.html for unknown paths, as the dev server does).
+// Cache-busted and no-store so neither the browser nor the service worker
+// can hand back a stale answer - a stale answer is the whole problem.
+export async function fetchLatestBuild(): Promise<BuildInfo | null> {
+  try {
+    const res = await fetch(`/version.json?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (typeof data?.version !== "string" || typeof data?.commit !== "string") return null;
+    return { version: data.version, commit: data.commit };
+  } catch {
+    return null;
+  }
+}
+
+// Drops the service worker and its caches, then reloads - the reliable way
+// onto the newest build when a stale worker keeps serving old code, which
+// the normal "skip waiting" path can't fix.
+export async function hardReload(): Promise<void> {
+  try {
+    const registrations = await navigator.serviceWorker?.getRegistrations();
+    await Promise.all((registrations ?? []).map((r) => r.unregister()));
+    const keys = await caches?.keys();
+    await Promise.all((keys ?? []).map((k) => caches.delete(k)));
+  } finally {
+    window.location.reload();
+  }
+}

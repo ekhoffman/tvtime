@@ -47,6 +47,14 @@ export default defineConfig({
     // mocks every request it makes, so a placeholder is enough and no real
     // key is ever needed (or spent) by the suite. Note this only applies to
     // a dev server Playwright starts itself, not a reused one.
-    env: { VITE_TMDB_API_KEY: process.env.VITE_TMDB_API_KEY || "e2e-placeholder-key" },
+    //
+    // CF_PAGES_COMMIT_SHA gives the dev build a fixed identity (it's "local"
+    // otherwise, and a local build deliberately never shows the "update
+    // available" UI - see lib/pwa/latest-build.ts) so
+    // e2e/update-available.spec.ts can mock /version.json as newer or same.
+    env: {
+      VITE_TMDB_API_KEY: process.env.VITE_TMDB_API_KEY || "e2e-placeholder-key",
+      CF_PAGES_COMMIT_SHA: "e2e-current-build",
+    },
   },
 });

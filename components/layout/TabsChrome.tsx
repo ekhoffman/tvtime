@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { useAppUpdate } from "@/lib/pwa/AppUpdateProvider";
 import { useUser } from "@/lib/state/UserProvider";
 import { useWatchListStore } from "@/lib/state/WatchListStore";
 
@@ -8,6 +9,7 @@ export function TabsChrome() {
   const location = useLocation();
   const navigate = useNavigate();
   const { email } = useUser();
+  const { updateAvailable } = useAppUpdate();
   const store = useWatchListStore();
   const active = location.pathname === "/search" ? "search" : "watch-list";
   const title = active === "search" ? "Search" : "Watch List";
@@ -47,10 +49,23 @@ export function TabsChrome() {
             title
           )}
         </h1>
-        <Link to="/settings" aria-label="Settings">
+        <Link
+          to="/settings"
+          aria-label={updateAvailable ? "Settings (update available)" : "Settings"}
+          className="relative"
+        >
           <CircleIconButton background="var(--color-accent)" shadow={false}>
             <span className="text-sm font-bold text-white">{email.charAt(0).toUpperCase()}</span>
           </CircleIconButton>
+          {/* Notification dot: a newer build is deployed than the one
+              running - clears itself once the app is on the latest. */}
+          {updateAvailable && (
+            <span
+              data-testid="update-dot"
+              className="absolute -right-0.5 -top-0.5 size-3 rounded-full border-2"
+              style={{ background: "var(--color-destructive)", borderColor: "var(--color-bg)" }}
+            />
+          )}
         </Link>
       </div>
       {/* Extra px-4 beyond the header's own px-5: the control is fully

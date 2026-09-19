@@ -11,6 +11,8 @@ export default defineConfig({
       "@": path.resolve(__dirname, "."),
     },
   },
+  // Mirrors the build-time constants vite.config.ts injects (see lib/pwa/latest-build.ts).
+  define: { __APP_VERSION__: JSON.stringify("0.0.0-test") },
   test: {
     // Vitest's default include glob also matches *.spec.ts, which would
     // otherwise pick up e2e/'s Playwright specs and try to run them as plain

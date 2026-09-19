@@ -17,6 +17,9 @@ interface ImportMetaEnv {
   readonly VITE_COMMIT_SHA: string;
 }
 
+// Injected at build time via vite.config.ts's `define` (package.json's version).
+declare const __APP_VERSION__: string;
+
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }

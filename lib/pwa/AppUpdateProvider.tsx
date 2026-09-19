@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
+import { CURRENT_BUILD, fetchLatestBuild, hardReload, isOutdated, type BuildInfo } from "@/lib/pwa/latest-build";
 
 // How often an already-open tab/installed app polls for a new service
 // worker on its own. Workbox otherwise only checks on a real navigation,
@@ -8,7 +9,10 @@ import { useRegisterSW } from "virtual:pwa-register/react";
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 type AppUpdateContextValue = {
+  /** A newer build is deployed than the one running - by version.json, or a waiting service worker. */
   updateAvailable: boolean;
+  /** Version number of the newest deployed build, once known. */
+  latestVersion: string | null;
   applyUpdate: () => void;
 };
 
@@ -29,11 +33,28 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     },
   });
 
+  // The service worker's own signal (needRefresh) only fires once a new
+  // worker has installed, which doesn't reliably happen on a long-lived
+  // installed PWA - so the deployed build's identity is also polled directly.
+  const [latestBuild, setLatestBuild] = useState<BuildInfo | null>(null);
+
   useEffect(() => {
+    function checkLatest() {
+      fetchLatestBuild().then((build) => build && setLatestBuild(build));
+    }
+    checkLatest();
     const interval = setInterval(() => {
       registrationRef.current?.update();
+      checkLatest();
     }, UPDATE_CHECK_INTERVAL_MS);
-    return () => clearInterval(interval);
+    function handleVisible() {
+      if (document.visibilityState === "visible") checkLatest();
+    }
+    document.addEventListener("visibilitychange", handleVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisible);
+    };
   }, []);
 
   useEffect(() => {
@@ -57,7 +78,11 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
 
   return (
     <AppUpdateContext.Provider
-      value={{ updateAvailable: needRefresh, applyUpdate: () => updateServiceWorker(true) }}
+      value={{
+        updateAvailable: needRefresh || isOutdated(CURRENT_BUILD, latestBuild),
+        latestVersion: latestBuild?.version ?? null,
+        applyUpdate: hardReload,
+      }}
     >
       {children}
     </AppUpdateContext.Provider>

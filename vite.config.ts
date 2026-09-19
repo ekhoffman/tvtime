@@ -1,8 +1,24 @@
 import path from "path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { version } from "./package.json";
+
+// Emits /version.json next to the bundle so a running app can ask "what's
+// the newest deployed build?" directly (see lib/pwa/latest-build.ts) -
+// independent of the service worker, which only reports an update once a new
+// worker has fully installed and can sit stale for days on an installed PWA.
+const emitVersionFile = (): Plugin => ({
+  name: "emit-version-json",
+  generateBundle() {
+    this.emitFile({
+      type: "asset",
+      fileName: "version.json",
+      source: JSON.stringify({ version, commit: process.env.CF_PAGES_COMMIT_SHA ?? "local" }),
+    });
+  },
+});
 
 // Same "@" -> repo root alias vitest.config.ts already uses (and tsconfig.json
 // declares) - kept in sync across all three so editor/typecheck/test/build
@@ -11,6 +27,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    emitVersionFile(),
     // Precaches the JS/CSS/font build output (plus the manifest/icons) via a
     // service worker, so a "saved to home screen" launch - which has no
     // server to speed anything up, and would otherwise refetch the whole
@@ -45,6 +62,7 @@ export default defineConfig({
   // republishes it under that prefix so the bug-report form can read it as
   // import.meta.env.VITE_COMMIT_SHA like any other env var.
   define: {
+    __APP_VERSION__: JSON.stringify(version),
     "import.meta.env.VITE_COMMIT_SHA": JSON.stringify(process.env.CF_PAGES_COMMIT_SHA ?? "local"),
   },
 });
