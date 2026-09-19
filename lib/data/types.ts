@@ -136,3 +136,12 @@ export type EpisodeDetail = EpisodeWithWatchState & {
   showTracked: boolean;
 };
 
+
+/** Profile metrics shown as cards at the top of Settings. */
+export type WatchStats = {
+  /** Sum of watched episode runtimes, rewatches included. */
+  totalMinutes: number;
+  episodesWatched: number;
+  /** Tracked shows with every regular episode watched. */
+  showsFinished: number;
+};

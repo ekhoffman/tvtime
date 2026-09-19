@@ -21,3 +21,12 @@ export function formatAirTime(time: string): string | null {
   const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
   return `${hour12}:${minute} ${period}`;
 }
+
+// Compact total watch time for the profile stat card: "45m", "3h 20m", "12d 4h".
+export function formatWatchTime(totalMinutes: number): string {
+  const minutes = Math.max(0, Math.round(totalMinutes));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}

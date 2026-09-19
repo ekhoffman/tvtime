@@ -323,3 +323,44 @@ alter table bug_report_submissions enable row level security;
 -- by the existing per-row tracked_shows policy.
 alter table tracked_shows drop column if exists rewatch_active;
 alter table tracked_shows add column if not exists rewatch_started_at timestamptz;
+
+-- ── Profile stats ───────────────────────────────────────────────────────────
+-- Aggregated server-side (rather than paging every watched_episodes row to the
+-- browser) for the Settings page's metric cards. security invoker keeps RLS in
+-- force, and everything is additionally scoped to auth.uid().
+--   total_minutes: episode runtime (falling back to the show's average runtime,
+--     then 0) x watch_count, so rewatches count again.
+--   shows_finished: currently-tracked shows with every regular episode watched
+--     (aired or not - same rule as Show Detail's "Watched" badge).
+create or replace function get_watch_stats()
+returns table (total_minutes bigint, episodes_watched bigint, shows_finished bigint)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    coalesce((
+      select sum(coalesce(e.runtime_minutes, s.runtime_minutes, 0)::bigint * w.watch_count)
+      from watched_episodes w
+      join episodes e on e.id = w.episode_id
+      join shows s on s.id = w.show_id
+      where w.user_id = (select auth.uid())
+    ), 0),
+    (select count(*) from watched_episodes w where w.user_id = (select auth.uid())),
+    (
+      select count(*)
+      from tracked_shows t
+      where t.user_id = (select auth.uid())
+        and t.removed_at is null
+        and exists (select 1 from episodes e where e.show_id = t.show_id and e.type = 'regular')
+        and not exists (
+          select 1 from episodes e
+          where e.show_id = t.show_id and e.type = 'regular'
+            and not exists (
+              select 1 from watched_episodes w
+              where w.user_id = t.user_id and w.episode_id = e.id
+            )
+        )
+    );
+$$;

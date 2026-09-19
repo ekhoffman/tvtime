@@ -5,6 +5,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { ChangePasswordModal } from "@/components/settings/ChangePasswordModal";
 import { EditableEmailRow } from "@/components/settings/EditableEmailRow";
 import { SettingsGroup } from "@/components/settings/SettingsGroup";
+import { WatchStatsCards } from "@/components/settings/WatchStatsCards";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import { useTheme } from "@/lib/theme/ThemeProvider";
 import { createClient } from "@/lib/supabase/client";
@@ -59,6 +60,8 @@ export function SettingsPage() {
       </div>
 
       <div className="px-5 pb-10 pt-2">
+        <WatchStatsCards />
+
         <SettingsGroup label="Account">
           <EditableEmailRow />
           <SettingsRow label="Change Password" chevron onClick={() => setChangePasswordOpen(true)} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { episodeCode, formatAirTime, pad2 } from "@/lib/format";
+import { episodeCode, formatAirTime, formatWatchTime, pad2 } from "@/lib/format";
 
 describe("pad2", () => {
   it("pads single digits with a leading zero", () => {
@@ -45,5 +45,21 @@ describe("formatAirTime", () => {
   it("returns null for an empty or malformed time", () => {
     expect(formatAirTime("")).toBeNull();
     expect(formatAirTime("not-a-time")).toBeNull();
+  });
+});
+
+describe("formatWatchTime", () => {
+  it("shows minutes under an hour", () => {
+    expect(formatWatchTime(0)).toBe("0m");
+    expect(formatWatchTime(45)).toBe("45m");
+  });
+
+  it("shows hours and minutes under a day", () => {
+    expect(formatWatchTime(200)).toBe("3h 20m");
+  });
+
+  it("shows days and hours from a day up", () => {
+    expect(formatWatchTime(24 * 60)).toBe("1d 0h");
+    expect(formatWatchTime(12 * 24 * 60 + 4 * 60 + 30)).toBe("12d 4h");
   });
 });
