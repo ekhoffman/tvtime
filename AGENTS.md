@@ -8,16 +8,6 @@ Path alias `@/` resolves to the repo root (kept in sync across `tsconfig.json`, 
 
 See `tv-tracker-prd.md` for the full product spec, `design/` for design references (mocks, tokens), and `docs/` for write-ups of tricky implementation bugs.
 
-## Automated bug-fix agent (`claude-fix` workflow)
-
-`.github/workflows/claude-fix.yml` runs Claude Code automatically when the `claude-fix` label is added to a GitHub issue - this is how bug reports filed through the in-app bug report feature get picked up for an automated fix attempt. If you are running as that automated agent, follow these constraints in addition to everything else in this file:
-
-- Never push directly to `main` - work only on the branch the action creates for you.
-- Do not modify `.github/workflows/**`, `package.json`, `package-lock.json`, or `supabase/schema.sql` unless the fix genuinely requires it - if it does, explain why in the PR description.
-- Run `npm run lint` and `npx tsc --noEmit` before opening the PR; fix anything they surface in your own change before finishing.
-- Open the pull request as a **draft**, with a two-part description: a plain-language "What changed and why" section a non-engineer could read, followed by a "Code changes" section with technical detail.
-- If you cannot confidently fix the issue (unclear repro, needs a product decision, etc.), say so in a comment on the issue instead of guessing or opening a low-confidence PR.
-
 ## Test account
 
 `.env.test` (gitignored, not committed) holds `TEST_USER_EMAIL`/`TEST_USER_PASSWORD` for a dedicated Supabase auth user (`playwright-test@tvtimetravel.dev`) used for live/browser verification and the Playwright suite below. It's a real row in the production `auth.users`/`auth.identities` tables (there's no separate staging project), created directly via SQL (`crypt()`/`gen_salt('bf')` against `auth.users`, plus a matching `auth.identities` row) rather than the signup flow, so it starts pre-confirmed with no inbox needed.
@@ -54,3 +44,5 @@ This repo has no separate CI/CD pipeline - a push to `main` is what triggers Clo
 ### When to actually open a PR
 
 Only open a PR (with its own branch) for work tied to a real GitHub issue - i.e., a bug filed through the in-app bug report feature. That's the one case where a PR earns its keep: it gives the issue something to close against and a diff to reference later. Everything else (perf work, chores, test infra, refactors) skips the branch/PR ceremony entirely and goes straight to `main` once the checklist above passes - there's no other human reviewer and no CI gate to route it through, so the extra step was pure overhead.
+
+Bug reports filed through the in-app bug report feature (`supabase/functions/bug-report/index.ts`) create a GitHub issue directly - there is no automated fix agent. Work these issues manually with Claude Code (e.g. via `/review` or plain conversation) rather than expecting a bot to pick them up.
