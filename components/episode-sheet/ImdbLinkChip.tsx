@@ -35,7 +35,7 @@ export function ImdbLinkChip({ episode }: { episode: EpisodeDetail }) {
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`Cast and crew for "${episode.name}" on IMDb (opens in a new tab)`}
-      className="flex items-center gap-[5px] rounded-full px-[11px] py-[5px] text-[11px] font-extrabold tracking-[0.3px]"
+      className="flex h-[26px] items-center gap-[5px] rounded-full px-[11px] text-[11px] font-extrabold tracking-[0.3px]"
       style={{ background: "var(--color-pill)", color: CHIP_TEXT }}
     >
       IMDb

@@ -233,7 +233,10 @@ export function EpisodeSheetContent({
       </div>
 
       <div className="flex-1 overflow-y-auto px-5 py-4">
-        <div className="flex items-center gap-2.5">
+        {/* Fixed height matching ImdbLinkChip's h-[26px]: the chip renders
+            late (after the TMDB lookup), and a row that only grew once it
+            appeared shoved the summary down. */}
+        <div className="flex h-[26px] items-center gap-2.5">
           <span className="text-xs font-extrabold uppercase tracking-wide" style={{ color: "var(--color-text-secondary)" }}>
             Episode Info
           </span>
