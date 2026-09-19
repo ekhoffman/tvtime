@@ -8,6 +8,7 @@ import { ShowBadge } from "@/components/ui/ShowBadge";
 import { StartWatchingModal } from "@/components/ui/StartWatchingModal";
 import { UnairedEpisodeModal } from "@/components/ui/UnairedEpisodeModal";
 import { DotsCarousel } from "./DotsCarousel";
+import { ImdbLinkChip } from "./ImdbLinkChip";
 import { useEpisodeSwipeNav } from "./useEpisodeSwipeNav";
 import { episodeCode } from "@/lib/format";
 import { getAdjacentEpisodeIds } from "@/lib/data/episode-utils";
@@ -232,9 +233,13 @@ export function EpisodeSheetContent({
       </div>
 
       <div className="flex-1 overflow-y-auto px-5 py-4">
-        <span className="text-xs font-extrabold uppercase tracking-wide" style={{ color: "var(--color-text-secondary)" }}>
-          Episode Info
-        </span>
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-extrabold uppercase tracking-wide" style={{ color: "var(--color-text-secondary)" }}>
+            Episode Info
+          </span>
+          <div className="flex-1" />
+          <ImdbLinkChip episode={episode} />
+        </div>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--color-text-primary)" }}>
           {episode.summary}
         </p>

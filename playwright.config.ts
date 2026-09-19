@@ -42,5 +42,11 @@ export default defineConfig({
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     stdout: "pipe",
+    // The Episode Sheet's IMDb chip only looks anything up when a TMDB key
+    // is configured (lib/tmdb/client.ts) - e2e/episode-imdb-link.spec.ts
+    // mocks every request it makes, so a placeholder is enough and no real
+    // key is ever needed (or spent) by the suite. Note this only applies to
+    // a dev server Playwright starts itself, not a reused one.
+    env: { VITE_TMDB_API_KEY: process.env.VITE_TMDB_API_KEY || "e2e-placeholder-key" },
   },
 });
