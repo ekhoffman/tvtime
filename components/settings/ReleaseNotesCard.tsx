@@ -34,7 +34,7 @@ export function ReleaseNotesCard() {
             {latest.entries.map((entry) => (
               <li key={entry.text} className="flex gap-[9px]">
                 <span
-                  className="h-fit shrink-0 rounded-md px-[7px] py-[3px] text-[9px] font-extrabold uppercase tracking-[0.4px]"
+                  className="h-fit w-9 shrink-0 rounded-md py-[3px] text-center text-[9px] font-extrabold uppercase tracking-[0.4px]"
                   style={{
                     background: "var(--color-pill)",
                     color: entry.tag === "NEW" ? LIGHT_ACCENT : "var(--color-text-secondary)",
