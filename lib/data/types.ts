@@ -49,6 +49,10 @@ export type Episode = {
   imageUrl?: string;
   /** TVMaze-flagged special (significant or insignificant) - excluded from the Watch List and progress. */
   isSpecial: boolean;
+  /** IMDb title id (e.g. "tt1234567") once resolved via TMDB and cached; absent until then or if there's no match. */
+  imdbId?: string;
+  /** ISO timestamp of the last TMDB lookup attempt, hit or miss - lets a miss be retried later instead of on every open. */
+  imdbCheckedAt?: string;
 };
 
 export type EpisodeWithWatchState = Episode & {

@@ -94,3 +94,9 @@ export async function getShowFull(showId: number): Promise<TvMazeShowFull | null
 export async function getShowCast(showId: number): Promise<TvMazeCastCredit[]> {
   return (await tvMazeGet<TvMazeCastCredit[]>(`/shows/${showId}/cast`)) ?? [];
 }
+
+// TVMaze only exposes IMDb ids per show (externals.imdb), never per episode.
+export async function getShowImdbId(showId: number): Promise<string | null> {
+  const show = await tvMazeGet<{ externals: { imdb: string | null } | null }>(`/shows/${showId}`);
+  return show?.externals?.imdb ?? null;
+}

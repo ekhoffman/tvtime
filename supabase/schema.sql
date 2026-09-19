@@ -46,7 +46,13 @@ create table episodes (
   -- everywhere in this app (excluded from Watch List/progress, shown in
   -- their own collapsed Specials section on Show Detail).
   type text not null default 'regular',
-  tvmaze_updated_at timestamptz not null default now()
+  tvmaze_updated_at timestamptz not null default now(),
+  -- Per-episode IMDb id, which TVMaze doesn't provide - resolved lazily via
+  -- TMDB the first time an episode is opened (see lib/data/imdb.ts) and
+  -- cached here. imdb_checked_at records a lookup attempt even when it found
+  -- nothing, so misses are retried on a delay rather than on every open.
+  imdb_id text,
+  imdb_checked_at timestamptz
 );
 create index episodes_show_id_idx on episodes(show_id);
 create index episodes_season_id_idx on episodes(season_id);
