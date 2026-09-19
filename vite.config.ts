@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { version } from "./package.json";
+import releases from "./releases.json";
 
 // Emits /version.json next to the bundle so a running app can ask "what's
 // the newest deployed build?" directly (see lib/pwa/latest-build.ts) -
@@ -15,7 +16,7 @@ const emitVersionFile = (): Plugin => ({
     this.emitFile({
       type: "asset",
       fileName: "version.json",
-      source: JSON.stringify({ version, commit: process.env.CF_PAGES_COMMIT_SHA ?? "local" }),
+      source: JSON.stringify({ version, commit: process.env.CF_PAGES_COMMIT_SHA ?? "local", releases }),
     });
   },
 });

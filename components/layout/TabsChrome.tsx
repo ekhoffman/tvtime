@@ -9,7 +9,7 @@ export function TabsChrome() {
   const location = useLocation();
   const navigate = useNavigate();
   const { email } = useUser();
-  const { updateAvailable } = useAppUpdate();
+  const { hasUnseenUpdate } = useAppUpdate();
   const store = useWatchListStore();
   const active = location.pathname === "/search" ? "search" : "watch-list";
   const title = active === "search" ? "Search" : "Watch List";
@@ -51,18 +51,21 @@ export function TabsChrome() {
         </h1>
         <Link
           to="/settings"
-          aria-label={updateAvailable ? "Settings (update available)" : "Settings"}
+          aria-label={hasUnseenUpdate ? "Settings (update available)" : "Settings"}
           className="relative"
         >
           <CircleIconButton background="var(--color-accent)" shadow={false}>
             <span className="text-sm font-bold text-white">{email.charAt(0).toUpperCase()}</span>
           </CircleIconButton>
           {/* Notification dot: a newer build is deployed than the one
-              running - clears itself once the app is on the latest. */}
-          {updateAvailable && (
+              running. Clears once Settings has been opened (the release
+              notes seen), or once the app is on the latest. The ring in the
+              page background color keeps it from reading as a smudge on the
+              avatar's edge. */}
+          {hasUnseenUpdate && (
             <span
               data-testid="update-dot"
-              className="absolute -right-0.5 -top-0.5 size-3 rounded-full border-2"
+              className="absolute -right-[3px] -top-[3px] size-2.5 box-content rounded-full border-2"
               style={{ background: "var(--color-destructive)", borderColor: "var(--color-bg)" }}
             />
           )}

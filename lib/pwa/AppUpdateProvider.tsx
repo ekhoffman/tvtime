@@ -1,22 +1,42 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
-import { CURRENT_BUILD, fetchLatestBuild, hardReload, isOutdated, type BuildInfo } from "@/lib/pwa/latest-build";
+import bundledReleases from "@/releases.json";
+import { CURRENT_BUILD, fetchLatestBuild, hardReload, isOutdated, type LatestBuild } from "@/lib/pwa/latest-build";
+import { releasesBehind, type Release } from "@/lib/pwa/releases";
 
 // How often an already-open tab/installed app polls for a new service
 // worker on its own. Workbox otherwise only checks on a real navigation,
 // which an installed PWA left open on a phone for days may never do.
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
+const SEEN_KEY = "tvtime:update-seen";
+// Stands in for a commit when the only update signal is a waiting service
+// worker (no version.json answer to key on).
+const SW_WAITING_KEY = "sw-waiting";
+
 type AppUpdateContextValue = {
   /** A newer build is deployed than the one running - by version.json, or a waiting service worker. */
   updateAvailable: boolean;
-  /** Version number of the newest deployed build, once known. */
-  latestVersion: string | null;
+  /** updateAvailable, until the user has opened Settings (and so seen the notes) - drives the avatar dot. */
+  hasUnseenUpdate: boolean;
+  markUpdateSeen: () => void;
+  /** Release notes, newest first: the deployed list once known, else the one bundled in this build. */
+  releases: Release[];
+  /** How many releases newer than the running build have shipped (0 when up to date). */
+  behind: number;
   applyUpdate: () => void;
 };
 
 const AppUpdateContext = createContext<AppUpdateContextValue | null>(null);
+
+function readSeen(): string | null {
+  try {
+    return localStorage.getItem(SEEN_KEY);
+  } catch {
+    return null;
+  }
+}
 
 // Mounted once, above RequireAuth, so a pending update is tracked (and can
 // be auto-applied on resume) regardless of auth state - a deploy can land
@@ -36,7 +56,8 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   // The service worker's own signal (needRefresh) only fires once a new
   // worker has installed, which doesn't reliably happen on a long-lived
   // installed PWA - so the deployed build's identity is also polled directly.
-  const [latestBuild, setLatestBuild] = useState<BuildInfo | null>(null);
+  const [latestBuild, setLatestBuild] = useState<LatestBuild | null>(null);
+  const [seen, setSeen] = useState<string | null>(readSeen);
 
   useEffect(() => {
     function checkLatest() {
@@ -76,11 +97,31 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
   }, [needRefresh, updateServiceWorker]);
 
+  const outdated = isOutdated(CURRENT_BUILD, latestBuild);
+  const updateAvailable = needRefresh || outdated;
+  const releases = latestBuild && latestBuild.releases.length > 0 ? latestBuild.releases : (bundledReleases as Release[]);
+  const updateKey = latestBuild?.commit ?? SW_WAITING_KEY;
+
+  // Clears the dot without waiting for the update to install - a user may
+  // read the notes and defer. Keyed on the deployed commit, so a later
+  // deploy raises it again.
+  const markUpdateSeen = useCallback(() => {
+    setSeen(updateKey);
+    try {
+      localStorage.setItem(SEEN_KEY, updateKey);
+    } catch {
+      // Storage unavailable (private mode etc.) - the dot just returns next launch.
+    }
+  }, [updateKey]);
+
   return (
     <AppUpdateContext.Provider
       value={{
-        updateAvailable: needRefresh || isOutdated(CURRENT_BUILD, latestBuild),
-        latestVersion: latestBuild?.version ?? null,
+        updateAvailable,
+        hasUnseenUpdate: updateAvailable && seen !== updateKey,
+        markUpdateSeen,
+        releases,
+        behind: releasesBehind(CURRENT_BUILD.version, releases, updateAvailable),
         applyUpdate: hardReload,
       }}
     >

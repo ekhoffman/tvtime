@@ -1,19 +1,17 @@
 import { useEffect, useState } from "react";
+import { SettingsGroup } from "@/components/settings/SettingsGroup";
 import { getWatchStats } from "@/lib/data/watch-stats";
 import type { WatchStats } from "@/lib/data/types";
 import { formatWatchTime } from "@/lib/format";
 
-function StatCard({ label, value }: { label: string; value: string }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div
-      className="flex min-w-0 flex-1 flex-col items-center gap-1 rounded-setting px-2 py-3.5"
-      style={{ background: "var(--color-card)" }}
-    >
-      <span className="text-xl font-black" style={{ color: "var(--color-text-primary)" }}>
+    <div className="flex min-w-0 flex-1 flex-col items-center px-1 text-center">
+      <span className="text-xl font-black leading-none" style={{ color: "var(--color-text-primary)" }}>
         {value}
       </span>
       <span
-        className="text-center text-[10px] font-extrabold uppercase tracking-wide"
+        className="mt-[7px] text-[9px] font-bold uppercase tracking-[0.5px]"
         style={{ color: "var(--color-text-secondary)" }}
       >
         {label}
@@ -22,6 +20,13 @@ function StatCard({ label, value }: { label: string; value: string }) {
   );
 }
 
+function Divider() {
+  return <div className="w-px self-stretch" style={{ background: "var(--color-divider)" }} />;
+}
+
+// One divided card of three equal columns, matching the Account/Appearance
+// groups' box language, rather than three content-sized cards (which came out
+// ragged - the widest label set the width).
 export function WatchStatsCards() {
   const [stats, setStats] = useState<WatchStats | null>(null);
 
@@ -38,10 +43,14 @@ export function WatchStatsCards() {
   }, []);
 
   return (
-    <div className="mb-5.5 flex gap-2.5">
-      <StatCard label="Time Watched" value={stats ? formatWatchTime(stats.totalMinutes) : "–"} />
-      <StatCard label="Episodes" value={stats ? stats.episodesWatched.toLocaleString() : "–"} />
-      <StatCard label="Shows Finished" value={stats ? stats.showsFinished.toLocaleString() : "–"} />
-    </div>
+    <SettingsGroup label="Your Stats">
+      <div className="flex items-stretch px-1 py-4">
+        <Stat label="Time Watched" value={stats ? formatWatchTime(stats.totalMinutes) : "–"} />
+        <Divider />
+        <Stat label="Episodes" value={stats ? stats.episodesWatched.toLocaleString() : "–"} />
+        <Divider />
+        <Stat label="Shows Finished" value={stats ? stats.showsFinished.toLocaleString() : "–"} />
+      </div>
+    </SettingsGroup>
   );
 }

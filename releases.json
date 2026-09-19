@@ -1,0 +1,26 @@
+[
+  {
+    "version": "2.4.38",
+    "date": "2026-09-18",
+    "entries": [
+      { "tag": "NEW", "text": "Release notes and an update button in Settings" },
+      { "tag": "NEW", "text": "A dot on your profile icon when an update is waiting" },
+      { "tag": "NEW", "text": "Cleaner stats card at the top of Settings" },
+      { "tag": "FIX", "text": "Long email addresses no longer overflow in Settings" }
+    ]
+  },
+  {
+    "version": "2.4.36",
+    "date": "2026-09-18",
+    "entries": [
+      { "tag": "NEW", "text": "IMDb link on every episode to see who's in it" }
+    ]
+  },
+  {
+    "version": "2.4.35",
+    "date": "2026-09-18",
+    "entries": [
+      { "tag": "NEW", "text": "Watch stats in Settings: time watched, episodes, and shows finished" }
+    ]
+  }
+]

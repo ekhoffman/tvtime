@@ -34,7 +34,13 @@ describe("fetchLatestBuild", () => {
 
   it("returns the deployed build's version and commit", async () => {
     stubFetch({ ok: true, json: async () => ({ version: "2.5.0", commit: "abc" }) });
-    await expect(fetchLatestBuild()).resolves.toEqual({ version: "2.5.0", commit: "abc" });
+    await expect(fetchLatestBuild()).resolves.toEqual({ version: "2.5.0", commit: "abc", releases: [] });
+  });
+
+  it("keeps well-formed releases and drops malformed ones", async () => {
+    const good = { version: "2.5.0", date: "2026-09-18", entries: [{ tag: "NEW", text: "Thing" }] };
+    stubFetch({ ok: true, json: async () => ({ version: "2.5.0", commit: "abc", releases: [good, { version: 3 }] }) });
+    await expect(fetchLatestBuild()).resolves.toEqual({ version: "2.5.0", commit: "abc", releases: [good] });
   });
 
   it("asks for a fresh copy, bypassing caches", async () => {

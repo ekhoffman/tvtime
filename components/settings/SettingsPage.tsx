@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CircleIconButton } from "@/components/ui/CircleIconButton";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -10,13 +10,19 @@ import { SettingsRow } from "@/components/settings/SettingsRow";
 import { useTheme } from "@/lib/theme/ThemeProvider";
 import { createClient } from "@/lib/supabase/client";
 import { useAppUpdate } from "@/lib/pwa/AppUpdateProvider";
-import { version } from "@/package.json";
+import { ReleaseNotesCard } from "@/components/settings/ReleaseNotesCard";
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
-  const { updateAvailable, latestVersion, applyUpdate } = useAppUpdate();
+  const { markUpdateSeen } = useAppUpdate();
   const navigate = useNavigate();
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+
+  // Opening Settings is what "seeing" the release notes means - clears the
+  // avatar dot even if the user defers the update itself.
+  useEffect(() => {
+    markUpdateSeen();
+  }, [markUpdateSeen]);
 
   async function handleSignOut() {
     const supabase = createClient();
@@ -41,7 +47,7 @@ export function SettingsPage() {
           nothing but blank space to cover instead of the back button/title. */}
       <div className="flex items-center gap-3 px-5 pb-2 pt-12">
         <Link to="/" aria-label="Back">
-          <CircleIconButton background="var(--color-accent)" shadow={false}>
+          <CircleIconButton background="#8b8f9b" shadow={false}>
             <svg width="9" height="15" viewBox="0 0 9 15">
               <path
                 d="M8 1L1 7.5L8 14"
@@ -84,34 +90,7 @@ export function SettingsPage() {
           <SettingsRow label="Streaming Services" isLast />
         </SettingsGroup>
 
-        {updateAvailable ? (
-          <div className="mt-4 flex flex-col items-center gap-2">
-            <p className="text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>
-              Version {version} · {latestVersion && latestVersion !== version ? `${latestVersion} is available` : "a new version is available"}
-            </p>
-            <button
-              type="button"
-              onClick={applyUpdate}
-              className="flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold"
-              style={{ background: "var(--color-accent)", color: "#fff" }}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5"
-                  stroke="currentColor"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              Refresh to Update
-            </button>
-          </div>
-        ) : (
-          <p className="mt-4 text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>
-            Version {version}
-          </p>
-        )}
+        <ReleaseNotesCard />
       </div>
 
       <ChangePasswordModal open={changePasswordOpen} onClose={() => setChangePasswordOpen(false)} />

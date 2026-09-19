@@ -8,4 +8,5 @@ test("Settings shows watch stat cards with real values for the seeded account", 
   await expect(episodes).toHaveText(/^[1-9][\d,]*$/);
   await expect(page.getByText("Time Watched", { exact: true }).locator("xpath=preceding-sibling::span")).toHaveText(/\d+[dhm]/);
   await expect(page.getByText("Shows Finished", { exact: true })).toBeVisible();
+  await expect(page.getByText("Your Stats", { exact: true })).toBeVisible();
 });

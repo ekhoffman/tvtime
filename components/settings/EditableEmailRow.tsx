@@ -76,7 +76,7 @@ export function EditableEmailRow({ isLast = false }: { isLast?: boolean }) {
           <button
             type="button"
             onClick={startEditing}
-            className="text-sm font-semibold"
+            className="ml-3 min-w-0 flex-1 truncate text-right text-sm font-semibold"
             style={{ color: "var(--color-text-secondary)" }}
           >
             {email}

@@ -1,4 +1,9 @@
+import { isRelease, type Release } from "@/lib/pwa/releases";
+
 export type BuildInfo = { version: string; commit: string };
+
+/** The deployed build, plus the release notes list it shipped with (newest first). */
+export type LatestBuild = BuildInfo & { releases: Release[] };
 
 // This build's own identity, baked in at build time (see vite.config.ts).
 export const CURRENT_BUILD: BuildInfo = {
@@ -18,13 +23,14 @@ export function isOutdated(current: BuildInfo, latest: BuildInfo | null): boolea
 // a host that serves index.html for unknown paths, as the dev server does).
 // Cache-busted and no-store so neither the browser nor the service worker
 // can hand back a stale answer - a stale answer is the whole problem.
-export async function fetchLatestBuild(): Promise<BuildInfo | null> {
+export async function fetchLatestBuild(): Promise<LatestBuild | null> {
   try {
     const res = await fetch(`/version.json?t=${Date.now()}`, { cache: "no-store" });
     if (!res.ok) return null;
     const data = await res.json();
     if (typeof data?.version !== "string" || typeof data?.commit !== "string") return null;
-    return { version: data.version, commit: data.commit };
+    const releases: Release[] = Array.isArray(data.releases) ? data.releases.filter(isRelease) : [];
+    return { version: data.version, commit: data.commit, releases };
   } catch {
     return null;
   }
