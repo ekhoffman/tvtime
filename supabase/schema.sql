@@ -101,7 +101,7 @@ create table user_settings (
 
 -- ── Row-Level Security ──────────────────────────────────────────────────────
 -- Shared metadata: readable by any authenticated user. Writes come only from
--- the server (TVMaze sync + nightly cron) using the service_role key, which
+-- the server (TVMaze sync + refresh poller cron) using the service_role key, which
 -- bypasses RLS entirely — so no insert/update/delete policies are defined here.
 
 alter table shows enable row level security;
@@ -189,7 +189,7 @@ alter table shows add column if not exists air_time text;
 -- tracked_shows by user_id, not show_id).
 create index if not exists tracked_shows_show_id_idx on tracked_shows(show_id);
 
--- ── Migration: nightly show refresh (pg_cron + pg_net + Edge Function) ─────
+-- ── Migration: rolling show refresh poller (pg_cron + pg_net + Edge Function) ─
 -- Run this once in the SQL Editor (also requires deploying the
 -- supabase/functions/refresh-shows Edge Function — see that file for the
 -- job's own logic/scope notes). Schedules a rolling TVMaze refresh so new
@@ -214,7 +214,7 @@ select vault.create_secret('https://hrxeqwpsyicvbnvswmxr.supabase.co', 'project_
 select vault.create_secret('<anon key — see Settings > API in the Supabase dashboard>', 'anon_key');
 
 select cron.schedule(
-  'nightly-show-refresh',
+  'refresh-shows-poller',
   '*/5 * * * *',
   $$
   select net.http_post(
