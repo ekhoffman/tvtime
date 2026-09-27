@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import bundledReleases from "@/releases.json";
 import { CURRENT_BUILD, fetchLatestBuild, hardReload, isOutdated, type LatestBuild } from "@/lib/pwa/latest-build";
-import { releasesBehind, type Release } from "@/lib/pwa/releases";
+import { compareVersions, releasesBehind, type Release } from "@/lib/pwa/releases";
 
 // How often an already-open tab/installed app polls for a new service
 // worker on its own. Workbox otherwise only checks on a real navigation,
@@ -23,6 +23,8 @@ type AppUpdateContextValue = {
   markUpdateSeen: () => void;
   /** Release notes, newest first: the deployed list once known, else the one bundled in this build. */
   releases: Release[];
+  /** The newest version known to exist: the deployed one once known, never older than the running build. */
+  latestVersion: string;
   /** How many releases newer than the running build have shipped (0 when up to date). */
   behind: number;
   applyUpdate: () => void;
@@ -101,6 +103,8 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   const updateAvailable = needRefresh || outdated;
   const releases = latestBuild && latestBuild.releases.length > 0 ? latestBuild.releases : (bundledReleases as Release[]);
   const updateKey = latestBuild?.commit ?? SW_WAITING_KEY;
+  const latestVersion =
+    latestBuild && compareVersions(latestBuild.version, CURRENT_BUILD.version) > 0 ? latestBuild.version : CURRENT_BUILD.version;
 
   // Clears the dot without waiting for the update to install - a user may
   // read the notes and defer. Keyed on the deployed commit, so a later
@@ -121,6 +125,7 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
         hasUnseenUpdate: updateAvailable && seen !== updateKey,
         markUpdateSeen,
         releases,
+        latestVersion,
         behind: releasesBehind(CURRENT_BUILD.version, releases, updateAvailable),
         applyUpdate: hardReload,
       }}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareVersions, formatReleaseDate, isRelease, releasesBehind, statusEmoji, type Release } from "@/lib/pwa/releases";
+import { compareVersions, formatReleaseDate, isRelease, releasesBehind, releaseVersionLabel, statusEmoji, type Release } from "@/lib/pwa/releases";
 
 const release = (version: string): Release => ({ version, date: "2026-09-18", entries: [] });
 
@@ -30,6 +30,20 @@ describe("releasesBehind", () => {
   it("is at least 1 when outdated but there's no newer release entry", () => {
     expect(releasesBehind("2.4.38", releases, true)).toBe(1);
     expect(releasesBehind("2.4.38", [], true)).toBe(1);
+  });
+});
+
+describe("releaseVersionLabel", () => {
+  it("is just the release's version when it's the newest", () => {
+    expect(releaseVersionLabel("2.4.41", "2.4.41")).toBe("2.4.41");
+  });
+
+  it("is a range when newer versions shipped without notes of their own", () => {
+    expect(releaseVersionLabel("2.4.41", "2.4.44")).toBe("2.4.41–2.4.44");
+  });
+
+  it("never ranges backwards", () => {
+    expect(releaseVersionLabel("2.4.41", "2.4.30")).toBe("2.4.41");
   });
 });
 

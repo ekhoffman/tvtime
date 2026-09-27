@@ -1,13 +1,13 @@
 import { CURRENT_BUILD } from "@/lib/pwa/latest-build";
 import { useAppUpdate } from "@/lib/pwa/AppUpdateProvider";
-import { formatReleaseDate, statusEmoji } from "@/lib/pwa/releases";
+import { formatReleaseDate, releaseVersionLabel, statusEmoji } from "@/lib/pwa/releases";
 
 // Dark uses a lightened accent rather than --color-accent: accent-soft on
 // accent text falls under 4.5:1 there at these sizes.
 const LIGHT_ACCENT = "light-dark(#6a4fd1, #8fb0ff)";
 
 export function ReleaseNotesCard() {
-  const { releases, behind, updateAvailable, applyUpdate } = useAppUpdate();
+  const { releases, latestVersion, behind, updateAvailable, applyUpdate } = useAppUpdate();
   const latest = releases[0];
 
   return (
@@ -22,7 +22,7 @@ export function ReleaseNotesCard() {
               className="rounded-full px-2 py-[3px] font-mono text-[11px] font-bold"
               style={{ background: "var(--color-pill)", color: LIGHT_ACCENT }}
             >
-              {latest.version}
+              {releaseVersionLabel(latest.version, latestVersion)}
             </span>
             <div className="flex-1" />
             <span className="text-[11px] font-semibold" style={{ color: "var(--color-text-secondary)" }}>

@@ -24,6 +24,14 @@ export function releasesBehind(currentVersion: string, releases: Release[], outd
   return Math.max(1, newer);
 }
 
+// Behind-the-scenes versions (docs, infra, backend-only) get no notes entry
+// of their own, so the newest entry can trail the actual version - shown as
+// a range ("2.4.41–2.4.44") so the notes read as covering it rather than
+// looking stale (issue #18).
+export function releaseVersionLabel(releaseVersion: string, latestVersion: string): string {
+  return compareVersions(latestVersion, releaseVersion) > 0 ? `${releaseVersion}–${latestVersion}` : releaseVersion;
+}
+
 export function statusEmoji(behind: number): string {
   if (behind === 0) return "🎉";
   if (behind === 1) return "😕";
