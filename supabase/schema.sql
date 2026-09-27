@@ -370,3 +370,101 @@ as $$
         )
     );
 $$;
+
+-- ── Migration: episode air timestamp ────────────────────────────────────────
+-- TVMaze's airstamp (exact UTC air moment) so hasAired can tell an 8pm ET
+-- episode hasn't aired yet at 9am on its airdate. Only stored when TVMaze has
+-- a real airtime - without one it sends a placeholder noon UTC (see
+-- toAirstampOrNull). Backfills via refresh-shows' normal rolling refresh;
+-- until then (and for untracked shows until next cached) rows stay null and
+-- fall back to date-only.
+alter table episodes add column if not exists airstamp timestamptz;
+
+-- ── Migration: schedule source comparison (temporary experiment) ────────────
+-- Is TMDB more accurate than TVMaze for reality TV schedules? The
+-- compare-schedule-sources Edge Function (see its header comment) records a
+-- daily snapshot of each source's airdate for episodes near now, for every
+-- tracked, not-ended show. Needs a TMDB_API_KEY Edge Function secret
+-- (Dashboard > Edge Functions > Secrets) - same key as VITE_TMDB_API_KEY, and
+-- that name is accepted too.
+-- Tear down (cron job, function, view, both tables) once decided.
+create table schedule_source_shows (
+  show_id int primary key references shows(id) on delete cascade,
+  tvmaze_type text, -- TVMaze show type: 'Reality', 'Scripted', 'Talk Show', ...
+  tmdb_id int, -- null when TMDB had no match (retried weekly)
+  resolved_at timestamptz not null default now(),
+  last_captured_on date
+);
+
+create table schedule_source_snapshots (
+  id bigserial primary key,
+  captured_on date not null, -- UTC day
+  show_id int not null references shows(id) on delete cascade,
+  season_number int not null,
+  episode_number int not null,
+  tvmaze_episode_id int, -- null when only TMDB lists the episode
+  tvmaze_airdate date,
+  tmdb_airdate date,
+  unique (show_id, season_number, episode_number, captured_on)
+);
+
+-- Edge Functions use service_role; RLS with no policies locks anon/authenticated out.
+alter table schedule_source_shows enable row level security;
+alter table schedule_source_snapshots enable row level security;
+
+-- Scores every pre-air snapshot against the episode's settled airdate: what
+-- the sources say in the last snapshot taken after it aired, when they agree
+-- (or only one lists it). Episodes the sources still disagree on after airing
+-- are left out here - check those by hand:
+--   select * from schedule_source_snapshots where captured_on > greatest(tvmaze_airdate, tmdb_airdate)
+--     and tvmaze_airdate is distinct from tmdb_airdate;
+-- Typical question, e.g. accuracy a week out, by show type:
+--   select tvmaze_type, avg(tvmaze_correct::int), avg(tmdb_correct::int), count(*)
+--     from schedule_source_accuracy where days_before_air between 1 and 7 group by 1;
+create view schedule_source_accuracy with (security_invoker = true) as
+with latest_after_air as (
+  select distinct on (show_id, season_number, episode_number)
+    show_id, season_number, episode_number, tvmaze_airdate, tmdb_airdate
+  from schedule_source_snapshots
+  where captured_on > greatest(tvmaze_airdate, tmdb_airdate)
+  order by show_id, season_number, episode_number, captured_on desc
+),
+settled as (
+  select show_id, season_number, episode_number,
+    case
+      when tmdb_airdate is null or tvmaze_airdate = tmdb_airdate then tvmaze_airdate
+      when tvmaze_airdate is null then tmdb_airdate
+    end as settled_airdate
+  from latest_after_air
+)
+select
+  sh.name as show_name,
+  m.tvmaze_type,
+  p.show_id, p.season_number, p.episode_number,
+  p.captured_on,
+  st.settled_airdate,
+  st.settled_airdate - p.captured_on as days_before_air,
+  p.tvmaze_airdate, p.tmdb_airdate,
+  p.tvmaze_airdate is not distinct from st.settled_airdate as tvmaze_correct,
+  p.tmdb_airdate is not distinct from st.settled_airdate as tmdb_correct
+from schedule_source_snapshots p
+join settled st using (show_id, season_number, episode_number)
+join shows sh on sh.id = p.show_id
+left join schedule_source_shows m on m.show_id = p.show_id
+where st.settled_airdate is not null and p.captured_on <= st.settled_airdate;
+
+select cron.schedule(
+  'compare-schedule-sources',
+  '*/10 * * * *',
+  $$
+  select net.http_post(
+      url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/compare-schedule-sources',
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'anon_key')
+      ),
+      body := '{}'::jsonb,
+      timeout_milliseconds := 120000
+  ) as request_id;
+  $$
+);

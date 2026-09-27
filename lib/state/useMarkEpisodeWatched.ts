@@ -35,7 +35,7 @@ export function useMarkEpisodeWatched({
 }) {
   function markWatched(
     episodeId: number,
-    airdate: string,
+    airing: { airdate: string; airstamp?: string },
     callbacks?: {
       /** Episode wasn't tracked by the store at all (a special, or any
        *  episode of an untracked show) - local view state needs its own echo
@@ -49,7 +49,7 @@ export function useMarkEpisodeWatched({
     }
   ) {
     function commitWatched() {
-      unairedConfirm.guard(hasAired(airdate), () => {
+      unairedConfirm.guard(hasAired(airing), () => {
         const liveLocation = store.findLiveCard(episodeId);
         const queuedLocation = store.findQueuedEpisode(episodeId);
         if (liveLocation) {
@@ -86,7 +86,7 @@ export function useMarkEpisodeWatched({
       // the local-override branch - leaving the new card stuck in Not
       // Started and nothing appended to Watched history. Track + mark as one
       // atomic sections transform instead.
-      unairedConfirm.guard(hasAired(airdate), () => {
+      unairedConfirm.guard(hasAired(airing), () => {
         if (resume) {
           const nextEpisodeId = store.addShowToNotStartedAndMarkWatched(
             resume.show,

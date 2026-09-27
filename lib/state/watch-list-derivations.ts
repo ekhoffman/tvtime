@@ -88,7 +88,7 @@ export function resolveSeason(season: Season, store: EpisodeWatchSource): Season
   // checkmark fill/tap, isShowFullyWatched) still need the raw total so an
   // actively-airing season/show isn't treated as "done" just for being
   // caught up on what's aired so far.
-  const progressTotal = episodes.filter((e) => hasAired(e.airdate) || e.watched).length;
+  const progressTotal = episodes.filter((e) => hasAired(e) || e.watched).length;
   return { ...season, episodes, watchedCount, progressTotal };
 }
 

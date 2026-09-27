@@ -107,7 +107,7 @@ export function EpisodesView({ show, initialSeasons }: { show: Show; initialSeas
       return;
     }
 
-    markEpisodeWatched.markWatched(episodeId, episode.airdate, {
+    markEpisodeWatched.markWatched(episodeId, episode, {
       onLocalMark: () => {
         setSeasons((prev) =>
           prev.map((s, i) =>

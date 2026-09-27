@@ -148,7 +148,7 @@ export async function fetchWatchedPage(
   const { data, error } = await supabase
     .from("watched_episodes")
     .select(
-      "watched_at, watch_count, episode:episodes!inner(id, show_id, season_id, season_number, episode_number, name, summary, airdate, image_url, type, show:shows(id, name, poster_url, network, premiered))",
+      "watched_at, watch_count, episode:episodes!inner(id, show_id, season_id, season_number, episode_number, name, summary, airdate, airstamp, image_url, type, show:shows(id, name, poster_url, network, premiered))",
     )
     .eq("user_id", userId)
     .eq("episode.type", "regular")
@@ -173,6 +173,7 @@ export async function fetchWatchedPage(
       name: string;
       summary: string | null;
       airdate: string | null;
+      airstamp: string | null;
       image_url: string | null;
       show: { id: number; name: string; poster_url: string | null; network: string | null; premiered: string | null };
     };
@@ -187,6 +188,7 @@ export async function fetchWatchedPage(
         name: e.name,
         summary: e.summary ?? "",
         airdate: e.airdate ?? "",
+        airstamp: e.airstamp ?? undefined,
         imageUrl: e.image_url ?? undefined,
         isSpecial: false,
       },
@@ -297,6 +299,7 @@ export async function getLiveTrioSections(
       name: e.name,
       summary: e.summary ?? "",
       airdate: e.airdate ?? "",
+      airstamp: e.airstamp ?? undefined,
       imageUrl: e.image_url ?? undefined,
       isSpecial: false,
     };
@@ -321,7 +324,7 @@ export async function getLiveTrioSections(
     // A card's "current"/upcoming episode should never be one that hasn't
     // aired yet - the list is only meant to grow to include an episode once
     // it's actually out, not the moment TVMaze has it scheduled.
-    const airedEpisodes = episodes.filter((ep) => hasAired(ep.airdate));
+    const airedEpisodes = episodes.filter((ep) => hasAired(ep));
 
     // If this show has an active rewatch, a watched_episodes row only counts
     // toward this cycle's progress if it was (re-)watched on or after the

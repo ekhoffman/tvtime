@@ -43,6 +43,12 @@ export type TvMazeEpisode = {
   number: number | null;
   type: TvMazeEpisodeType;
   airdate: string | null;
+  // "HH:MM" in the network's own timezone, or "" when there's no set time
+  // (typically a streaming drop).
+  airtime: string;
+  // Full UTC instant - but only meaningful when airtime is set; without one
+  // TVMaze fills in a placeholder noon UTC on the airdate.
+  airstamp: string | null;
   runtime: number | null;
   summary: string | null;
   image: TvMazeImage;

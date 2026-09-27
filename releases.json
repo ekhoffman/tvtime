@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.4.46",
+    "date": "2026-09-26",
+    "entries": [
+      { "tag": "FIX", "text": "New episodes show up once they've actually aired, not first thing that morning" }
+    ]
+  },
+  {
     "version": "2.4.45",
     "date": "2026-09-26",
     "entries": [

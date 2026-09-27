@@ -174,7 +174,7 @@ export function WatchListView() {
       // A Watch List card's episode is always already-aired in practice (see
       // getWatchListSections), but this still routes through the shared
       // guard for consistency with Show Detail/the Episode Sheet.
-      unairedConfirm.guard(hasAired(card.episode.airdate), () => {
+      unairedConfirm.guard(hasAired(card.episode), () => {
         store.markWatched(section, index);
       });
     } else {

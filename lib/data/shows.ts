@@ -1,5 +1,5 @@
 import type { CastMember, Episode, EpisodeWithWatchState, Season, Show } from "@/lib/data/types";
-import { hasAired, today } from "@/lib/data/episode-utils";
+import { hasAired, toAirstampOrNull, today } from "@/lib/data/episode-utils";
 import { formatAirTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import { getShowCast, getShowFull, searchShows, type TvMazeCastCredit, type TvMazeShowFull } from "@/lib/tvmaze/client";
@@ -190,6 +190,7 @@ async function ensureShowCachedUncached(showId: number): Promise<void> {
         name: e.name,
         summary: stripHtml(e.summary),
         airdate: toDateOrNull(e.airdate),
+        airstamp: toAirstampOrNull(e),
         runtime_minutes: e.runtime,
         image_url: e.image?.medium ?? e.image?.original ?? null,
         type: e.type,
@@ -220,8 +221,14 @@ export async function getShowDetail(showId: number, userId: string): Promise<Sho
   const supabase = createClient();
   await ensureShowCached(showId);
 
-  // Date-only, matching getWatchListSections' own `hasAired` convention.
+  // Server-side equivalents of hasAired: aired once the airstamp has passed,
+  // or - with no airstamp - on the whole of its local airdate. Quoted since
+  // an ISO timestamp's own "." and ":" would otherwise break PostgREST's
+  // or() filter syntax.
   const todayStr = today();
+  const nowStr = `"${new Date().toISOString()}"`;
+  const airedFilter = `airstamp.lte.${nowStr},and(airstamp.is.null,airdate.lte.${todayStr})`;
+  const unairedFilter = `airdate.is.null,airstamp.gt.${nowStr},and(airstamp.is.null,airdate.gt.${todayStr})`;
 
   // watched_episodes now carries show_id directly, so this no longer depends
   // on the episode ids fetched below. All three episode counts are filtered
@@ -241,7 +248,7 @@ export async function getShowDetail(showId: number, userId: string): Promise<Sho
     // The progress bar's denominator: only episodes that have actually
     // aired count toward it, so tracking a show early doesn't show a
     // permanently-stuck-at-1% bar against dozens of unaired episodes.
-    supabase.from("episodes").select("id", { count: "exact", head: true }).eq("show_id", showId).eq("type", "regular").lte("airdate", todayStr),
+    supabase.from("episodes").select("id", { count: "exact", head: true }).eq("show_id", showId).eq("type", "regular").or(airedFilter),
   ]);
 
   if (!show) return null;
@@ -267,11 +274,11 @@ export async function getShowDetail(showId: number, userId: string): Promise<Sho
   // otherwise marking one watched could push progress past 100%.
   let unairedWatchedCountQuery = supabase
     .from("watched_episodes")
-    .select("id, episodes!inner(type, airdate)", { count: "exact", head: true })
+    .select("id, episodes!inner(type, airdate, airstamp)", { count: "exact", head: true })
     .eq("user_id", userId)
     .eq("show_id", showId)
     .eq("episodes.type", "regular")
-    .or(`airdate.is.null,airdate.gt.${todayStr}`, { foreignTable: "episodes" });
+    .or(unairedFilter, { foreignTable: "episodes" });
   if (rewatchStartedAt) unairedWatchedCountQuery = unairedWatchedCountQuery.gte("watched_at", rewatchStartedAt);
 
   const [{ count: watchedCount }, { count: unairedWatchedCount }] = await Promise.all([watchedCountQuery, unairedWatchedCountQuery]);
@@ -347,6 +354,7 @@ export async function getSeasons(showId: number, userId: string): Promise<Season
       name: e.name,
       summary: e.summary ?? "",
       airdate: e.airdate ?? "",
+      airstamp: e.airstamp ?? undefined,
       imageUrl: e.image_url ?? undefined,
       isSpecial: e.type !== "regular",
     };
@@ -371,7 +379,7 @@ export async function getSeasons(showId: number, userId: string): Promise<Season
         // unless someone's actually confirmed watching one anyway (the Unaired
         // Episode modal) - otherwise a currently-airing season would be stuck
         // showing e.g. 3/22 all season.
-        progressTotal: episodes.filter((e) => hasAired(e.airdate) || e.watched).length,
+        progressTotal: episodes.filter((e) => hasAired(e) || e.watched).length,
         isSpecials: false,
         episodes,
       };
@@ -410,7 +418,7 @@ export async function getSeasons(showId: number, userId: string): Promise<Season
       number: highestSeasonNumber + 1,
       episodeCount: specialEpisodes.length,
       watchedCount: specialEpisodes.filter((e) => e.watched).length,
-      progressTotal: specialEpisodes.filter((e) => hasAired(e.airdate) || e.watched).length,
+      progressTotal: specialEpisodes.filter((e) => hasAired(e) || e.watched).length,
       expanded: false,
       isSpecials: true,
       episodes: specialEpisodes,

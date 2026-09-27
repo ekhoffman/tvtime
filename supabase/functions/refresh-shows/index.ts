@@ -49,6 +49,13 @@ function toDateOrNull(value: string | null | undefined): string | null {
   return value || null;
 }
 
+// Same as lib/data/episode-utils.ts's toAirstampOrNull: TVMaze fills in a
+// placeholder noon-UTC airstamp when an episode has no set air time, so only
+// keep it when airtime is real.
+function toAirstampOrNull(episode: { airtime?: string | null; airstamp?: string | null }): string | null {
+  return episode.airtime && episode.airstamp ? episode.airstamp : null;
+}
+
 // Both pre-batch queries below (tracked_shows, shows) occasionally fail with
 // a bare "Gateway Timeout" that has nothing to do with query cost - they're
 // a handful of trivial, well-indexed rows (under 1,000 total). Confirmed via
@@ -145,6 +152,7 @@ async function refreshShow(supabase: ReturnType<typeof createClient>, showId: nu
         name: e.name,
         summary: stripHtml(e.summary),
         airdate: toDateOrNull(e.airdate),
+        airstamp: toAirstampOrNull(e),
         runtime_minutes: e.runtime,
         image_url: e.image?.medium ?? e.image?.original ?? null,
         type: e.type,

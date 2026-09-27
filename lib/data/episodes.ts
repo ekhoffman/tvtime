@@ -85,6 +85,7 @@ export async function getEpisodeDetail(episodeId: number, userId: string): Promi
     name: episode.name,
     summary: episode.summary ?? "",
     airdate: episode.airdate ?? "",
+    airstamp: episode.airstamp ?? undefined,
     imageUrl: episode.image_url ?? undefined,
     isSpecial: episode.type !== "regular",
     imdbId: episode.imdb_id ?? undefined,

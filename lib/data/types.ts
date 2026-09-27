@@ -46,6 +46,8 @@ export type Episode = {
   name: string;
   summary: string;
   airdate: string;
+  /** Exact UTC air time, when TVMaze has a set time for it (absent for e.g. streaming drops) - see hasAired. */
+  airstamp?: string;
   imageUrl?: string;
   /** TVMaze-flagged special (significant or insignificant) - excluded from the Watch List and progress. */
   isSpecial: boolean;

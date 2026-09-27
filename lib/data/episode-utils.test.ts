@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
-import { getAdjacentEpisodeIds, hasAired, today } from "@/lib/data/episode-utils";
+import { getAdjacentEpisodeIds, hasAired, toAirstampOrNull, today } from "@/lib/data/episode-utils";
 import type { EpisodeDetail } from "@/lib/data/types";
 
 // today()/hasAired() are meant to read against the viewer's *local* calendar
@@ -46,25 +46,25 @@ describe("hasAired", () => {
   });
 
   it("treats an empty airdate as not aired", () => {
-    expect(hasAired("")).toBe(false);
+    expect(hasAired({ airdate: "" })).toBe(false);
   });
 
   it("treats a past date as aired", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-05T19:00:00Z")); // noon PDT on the 5th
-    expect(hasAired("2026-07-01")).toBe(true);
+    expect(hasAired({ airdate: "2026-07-01" })).toBe(true);
   });
 
   it("treats today as aired", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-05T19:00:00Z")); // noon PDT on the 5th
-    expect(hasAired("2026-07-05")).toBe(true);
+    expect(hasAired({ airdate: "2026-07-05" })).toBe(true);
   });
 
   it("treats a future date as not aired", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-05T19:00:00Z")); // noon PDT on the 5th
-    expect(hasAired("2026-07-06")).toBe(false);
+    expect(hasAired({ airdate: "2026-07-06" })).toBe(false);
   });
 
   it("does not treat an episode airing later today (local) as already aired just because UTC has crossed midnight", () => {
@@ -73,7 +73,32 @@ describe("hasAired", () => {
     // a "the 6th" episode as aired yet.
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-06T03:00:00Z")); // 8pm PDT on the 5th
-    expect(hasAired("2026-07-06")).toBe(false);
+    expect(hasAired({ airdate: "2026-07-06" })).toBe(false);
+  });
+
+  // An 8pm ET episode on the 5th: airstamp is 00:00 UTC on the 6th.
+  const primetime = { airdate: "2026-07-05", airstamp: "2026-07-06T00:00:00+00:00" };
+
+  it("with an airstamp, doesn't count an episode as aired earlier on its airdate", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-05T16:00:00Z")); // 9am PDT on the 5th
+    expect(hasAired(primetime)).toBe(false);
+  });
+
+  it("with an airstamp, counts an episode as aired once that moment passes", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-06T00:00:00Z")); // 5pm PDT on the 5th = 8pm EDT
+    expect(hasAired(primetime)).toBe(true);
+  });
+});
+
+describe("toAirstampOrNull", () => {
+  it("keeps TVMaze's airstamp when the episode has a set air time", () => {
+    expect(toAirstampOrNull({ airtime: "20:00", airstamp: "2026-10-01T00:00:00+00:00" })).toBe("2026-10-01T00:00:00+00:00");
+  });
+
+  it("drops the placeholder noon-UTC airstamp TVMaze sends when there's no air time", () => {
+    expect(toAirstampOrNull({ airtime: "", airstamp: "2025-12-25T12:00:00+00:00" })).toBeNull();
   });
 });
 

@@ -32,8 +32,18 @@ export function today(): string {
   return `${year}-${month}-${day}`;
 }
 
-// An empty airdate (TVMaze hasn't scheduled one yet) counts as not-yet-aired too.
-export function hasAired(airdate: string): boolean {
-  if (!airdate) return false;
-  return airdate <= today();
+// With an airstamp, an episode has aired once that exact moment has passed -
+// an 8pm ET episode isn't out yet at 9am on its airdate. Without one (no set
+// air time, e.g. a streaming drop, or a row cached before airstamp existed),
+// falls back to the whole airdate counting as aired. An empty airdate
+// (TVMaze hasn't scheduled one yet) counts as not-yet-aired too.
+export function hasAired(episode: { airdate: string; airstamp?: string }): boolean {
+  if (episode.airstamp) return new Date(episode.airstamp).getTime() <= Date.now();
+  if (!episode.airdate) return false;
+  return episode.airdate <= today();
+}
+
+// TVMaze's airstamp, only when it reflects a real air time - see TvMazeEpisode.
+export function toAirstampOrNull(episode: { airtime?: string | null; airstamp?: string | null }): string | null {
+  return episode.airtime && episode.airstamp ? episode.airstamp : null;
 }

@@ -93,7 +93,7 @@ export function EpisodeSheetContent({
       return;
     }
 
-    markEpisodeWatched.markWatched(episode.id, episode.airdate, {
+    markEpisodeWatched.markWatched(episode.id, episode, {
       onAfterLiveMark: (nextEpisodeId) => {
         // Auto-advance to the next queued episode, same as the card updating
         // in place on the Watch List; if there isn't one, stay put and this
