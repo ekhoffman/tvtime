@@ -28,8 +28,20 @@ import {
   type QueuedLocation,
   type SectionKey,
 } from "@/lib/state/watch-list-reducers";
+import { canApplyRefresh } from "@/lib/state/watch-list-refresh";
 
 export type { SectionKey } from "@/lib/state/watch-list-reducers";
+
+/** One fetch of the live trio, as AppProviders hands it over - the initial
+ *  load or a later background refresh (see watch-list-refresh.ts). */
+export type LiveTrioLoad = {
+  sections: Pick<WatchListSections, "watchNext" | "watchLater" | "notStarted">;
+  /** Per-show active rewatch boundaries - from the same fetchTrackedShowsInfo
+   *  call, so they're applied (or dropped) together with `sections`. */
+  rewatchStartedAtByShow: Map<number, string>;
+  /** Date.now() when this fetch began - see canApplyRefresh. */
+  fetchStartedAt: number;
+};
 // Re-exported so no consumer's import path changes - see
 // watch-list-derivations.ts for the pure implementations and why they moved.
 export { findResumePoint, isShowFullyWatched, resolveEpisodeWatchCount, resolveEpisodeWatched, resolveSeason } from "@/lib/state/watch-list-derivations";
@@ -159,15 +171,11 @@ type PersistFailure = {
 export function WatchListStoreProvider({
   historyData,
   liveTrioData,
-  rewatchStartedAtByShow,
   children,
 }: {
   historyData: WatchedPage | null;
-  liveTrioData: Pick<WatchListSections, "watchNext" | "watchLater" | "notStarted"> | null;
-  /** Per-show active rewatch boundaries, fetched alongside liveTrioData (both
-   *  come from the same fetchTrackedShowsInfo call in AppProviders) - null
-   *  until that fetch resolves, same as liveTrioData itself. */
-  rewatchStartedAtByShow: Map<number, string> | null;
+  /** Null until the first fetch resolves; replaced by each later refresh. */
+  liveTrioData: LiveTrioLoad | null;
   children: React.ReactNode;
 }) {
   const { id: userId } = useUser();
@@ -191,19 +199,31 @@ export function WatchListStoreProvider({
     setHistoryLoaded(true);
   }, [historyData]);
 
-  useEffect(() => {
-    if (liveTrioData === null) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSections((prev) => ({ ...prev, ...liveTrioData }));
-    setLiveTrioLoaded(true);
-  }, [liveTrioData]);
+  // Write activity as of right now, read synchronously by the liveTrioData
+  // effect below - refs rather than state (pendingWrites is state, but only
+  // for rendering its test marker) since that effect needs the value at the
+  // moment a refresh arrives, not as of the last render.
+  const writesInFlight = useRef(0);
+  const lastWriteActivityAt = useRef(0);
+  const liveTrioApplied = useRef(false);
 
   const [rewatchBoundaries, setRewatchBoundaries] = useState<Map<number, string>>(new Map());
+
+  // The initial load always applies. A later background refresh (see
+  // AppProviders) is dropped if a write overlapped it - see canApplyRefresh.
   useEffect(() => {
-    if (rewatchStartedAtByShow === null) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setRewatchBoundaries(rewatchStartedAtByShow);
-  }, [rewatchStartedAtByShow]);
+    if (liveTrioData === null) return;
+    if (
+      liveTrioApplied.current &&
+      !canApplyRefresh(liveTrioData.fetchStartedAt, { inFlight: writesInFlight.current, lastActivityAt: lastWriteActivityAt.current })
+    ) {
+      return;
+    }
+    liveTrioApplied.current = true;
+    setSections((prev) => ({ ...prev, ...liveTrioData.sections }));
+    setRewatchBoundaries(liveTrioData.rewatchStartedAtByShow);
+    setLiveTrioLoaded(true);
+  }, [liveTrioData]);
 
   const [returnHomeSignal, setReturnHomeSignal] = useState(0);
   const [localOverrides, setLocalOverrides] = useState<Map<number, { watched: boolean; watchCount: number }>>(
@@ -247,12 +267,18 @@ export function WatchListStoreProvider({
   function persist(action: () => Promise<unknown>, label: string, id: number = nextPersistId.current++) {
     setPersistFailures((prev) => prev.filter((f) => f.id !== id));
     setPendingWrites((n) => n + 1);
+    writesInFlight.current++;
+    lastWriteActivityAt.current = Date.now();
     action()
       .catch((err) => {
         console.error(`Failed to persist ${label}`, err);
         setPersistFailures((prev) => [...prev, { id, label, retry: () => persist(action, label, id) }]);
       })
-      .finally(() => setPendingWrites((n) => n - 1));
+      .finally(() => {
+        writesInFlight.current--;
+        lastWriteActivityAt.current = Date.now();
+        setPendingWrites((n) => n - 1);
+      });
   }
 
   function dismissPersistFailure(id: number) {

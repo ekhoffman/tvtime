@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.4.47",
+    "date": "2026-09-28",
+    "entries": [
+      { "tag": "FIX", "text": "Your Watch List now picks up newly aired episodes when you come back to the app, without closing and reopening it" }
+    ]
+  },
+  {
     "version": "2.4.46",
     "date": "2026-09-26",
     "entries": [
