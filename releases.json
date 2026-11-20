@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.4.48",
+    "date": "2026-11-20",
+    "entries": [
+      { "tag": "NEW", "text": "Search now has a clear button, so you can start a new search with one tap" }
+    ]
+  },
+  {
     "version": "2.4.47",
     "date": "2026-09-28",
     "entries": [

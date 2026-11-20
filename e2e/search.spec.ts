@@ -115,3 +115,22 @@ test("a failed track write shows a retryable error and recovers on retry", async
   await expect(page.getByRole("button", { name: "Watch" }).first()).toBeVisible();
   await waitForPersistence(page);
 });
+
+test("the clear button empties the search and returns to Popular Shows", async ({ page }) => {
+  await page.goto("/search");
+  const input = page.getByLabel("Search shows");
+
+  // Hidden while there's nothing to clear.
+  await expect(page.getByRole("button", { name: "Clear search" })).toHaveCount(0);
+
+  await input.fill(UNSEEDED_SHOW_QUERY);
+  await expect(page.getByRole("button", { name: /^(Watch|Watching|Watched)$/ }).first()).toBeVisible({ timeout: 10_000 });
+
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(input).toHaveValue("");
+  // Focus stays in the input so the user can start typing a new query
+  // straight away (and the mobile keyboard doesn't dismiss).
+  await expect(input).toBeFocused();
+  await expect(page.getByText("Popular Shows")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear search" })).toHaveCount(0);
+});

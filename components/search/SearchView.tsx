@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SearchResultRow } from "./SearchResultRow";
 import { SearchResultSkeleton } from "./SearchResultSkeleton";
 import { SectionLabel } from "@/components/ui/SectionLabel";
@@ -25,6 +25,7 @@ export function SearchView() {
   const { id: userId } = useUser();
   const store = useWatchListStore();
   const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [popularCandidates, setPopularCandidates] = useState<SearchResult[] | null>(null);
   // The query `results` actually corresponds to - lets the render below tell
@@ -167,6 +168,7 @@ export function SearchView() {
             <line x1="10" y1="10" x2="14" y2="14" stroke="var(--color-text-secondary)" strokeWidth="1.8" strokeLinecap="round" />
           </svg>
           <input
+            ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search shows"
@@ -174,6 +176,27 @@ export function SearchView() {
             className="w-full bg-transparent text-[15px] font-semibold outline-none"
             style={{ color: "var(--color-text-primary)" }}
           />
+          {query !== "" && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              // Keeps the input focused (and the mobile keyboard up) through
+              // the tap, so clearing reads as "start over" rather than
+              // dismissing the search entirely.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              className="-my-1 -mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="8" fill="var(--color-text-secondary)" />
+                <line x1="5.5" y1="5.5" x2="10.5" y2="10.5" stroke="var(--color-card)" strokeWidth="1.6" strokeLinecap="round" />
+                <line x1="10.5" y1="5.5" x2="5.5" y2="10.5" stroke="var(--color-card)" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
 
