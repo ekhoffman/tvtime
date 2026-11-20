@@ -8,6 +8,7 @@
 // this reads and writes, and the GITHUB_TOKEN/GITHUB_REPO_OWNER/
 // GITHUB_REPO_NAME secrets it needs.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { buildIssueTitle } from "./issue-title.ts";
 
 const RATE_LIMIT_MAX = 5;
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
@@ -128,7 +129,7 @@ Deno.serve(async (req) => {
   const repo = Deno.env.get("GITHUB_REPO_NAME")!;
   const githubToken = Deno.env.get("GITHUB_TOKEN")!;
 
-  const title = `[Bug] ${description.slice(0, 60)}${description.length > 60 ? "…" : ""}`;
+  const title = buildIssueTitle(description);
   const issueBody = buildIssueBody({
     description,
     email: user.email ?? "unknown",
@@ -148,9 +149,15 @@ Deno.serve(async (req) => {
 
   if (!githubRes.ok) {
     const errorText = await githubRes.text();
+    // Keep the report itself on failure - otherwise a GitHub outage or an
+    // expired GITHUB_TOKEN (which silently ate two reports in Nov 2026)
+    // loses what the user wrote. Successful reports don't store it: the
+    // GitHub issue is already the durable copy.
     await supabase.from("bug_report_submissions").insert({
       user_id: user.id,
       error: `GitHub API ${githubRes.status}: ${errorText.slice(0, 500)}`,
+      description,
+      context: body.context ?? null,
     });
     return jsonResponse({ error: "Failed to create GitHub issue" }, 502);
   }

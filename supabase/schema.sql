@@ -313,6 +313,13 @@ create index bug_report_submissions_user_id_submitted_at_idx
 -- table; the point of enabling RLS is locking out anon/authenticated).
 alter table bug_report_submissions enable row level security;
 
+-- Follow-up: keep the report's own text (and captured context) on rows where
+-- the GitHub call failed, so an expired GITHUB_TOKEN or GitHub outage doesn't
+-- lose what the user wrote. Only populated alongside `error` - successful
+-- submissions leave these null, since the GitHub issue is the real copy.
+alter table bug_report_submissions add column description text;
+alter table bug_report_submissions add column context jsonb;
+
 -- The bug-report Edge Function also needs these secrets
 -- (`supabase secrets set GITHUB_TOKEN=... GITHUB_REPO_OWNER=... GITHUB_REPO_NAME=...`
 -- or Dashboard > Edge Functions > Secrets): GITHUB_TOKEN (fine-grained PAT,
