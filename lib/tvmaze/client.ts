@@ -27,6 +27,8 @@ export type TvMazeSeason = {
   id: number;
   number: number;
   premiereDate: string | null;
+  /** Planned episode count for the season - null when TVMaze doesn't know it yet. */
+  episodeOrder: number | null;
   image: TvMazeImage;
 };
 

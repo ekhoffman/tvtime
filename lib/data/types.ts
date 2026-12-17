@@ -51,6 +51,11 @@ export type Episode = {
   imageUrl?: string;
   /** TVMaze-flagged special (significant or insignificant) - excluded from the Watch List and progress. */
   isSpecial: boolean;
+  /** Set when this is the last episode of its season ("season") or of the
+   *  whole show ("series") - only populated by the Watch List's own loader
+   *  (see lib/data/finale.ts), so it travels with the episode as cards
+   *  advance through their queue client-side. */
+  finale?: "season" | "series";
   /** IMDb title id (e.g. "tt1234567") once resolved via TMDB and cached; absent until then or if there's no match. */
   imdbId?: string;
   /** ISO timestamp of the last TMDB lookup attempt, hit or miss - lets a miss be retried later instead of on every open. */
@@ -84,6 +89,10 @@ export type Season = {
   episodes: EpisodeWithWatchState[];
 };
 
+/** SERIES_FINALE renders as the same "FINALE" text as FINALE, just styled
+ *  differently - see ShowCard. */
+export type WatchListBadge = "LATEST" | "NEW" | "PREMIERE" | "FINALE" | "SERIES_FINALE";
+
 /** A card in one of the Watch List's four sections. */
 export type WatchListCard = {
   show: ShowSummary;
@@ -92,7 +101,7 @@ export type WatchListCard = {
   watchCount: number;
   /** remaining unwatched episodes for this show, in order, after `episode` */
   upcomingEpisodes: Episode[];
-  badge?: "LATEST" | "NEW" | "PREMIERE" | null;
+  badge?: WatchListBadge | null;
   /** ISO timestamp of the most recent watch this card represents - only
    *  meaningful for entries in WatchListSections.watched (live cards don't
    *  need it). Lets the client-side reducers recompute whether a show

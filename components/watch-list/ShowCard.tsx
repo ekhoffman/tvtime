@@ -49,7 +49,13 @@ export function ShowCard({
             <span className="pointer-events-auto">
               <ShowBadge showId={show.id} name={show.name} />
             </span>
-            {badge && <Badge variant="accent">{badge}</Badge>}
+            {badge === "SERIES_FINALE" ? (
+              // Same word as a season finale on purpose (no room on the card
+              // for "SERIES FINALE") - the gold treatment is the difference.
+              <Badge variant="gold">FINALE</Badge>
+            ) : (
+              badge && <Badge variant="accent">{badge}</Badge>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <span className="font-mono text-xs" style={{ color: "var(--color-text-secondary)" }}>

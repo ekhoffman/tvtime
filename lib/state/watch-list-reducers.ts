@@ -6,6 +6,7 @@
 // sections-in, sections-out transform. WatchListStore.tsx imports these back
 // in and re-exports SectionKey, so no consumer's import path changes.
 import type { Episode, ShowSummary, WatchListCard, WatchListSections } from "@/lib/data/types";
+import { withFinaleBadge } from "@/lib/data/finale";
 
 export type SectionKey = "watched" | "watchNext" | "watchLater" | "notStarted";
 
@@ -112,7 +113,10 @@ export function advanceEpisode(sections: WatchListSections, section: SectionKey,
   // history - clear it so it doesn't linger on the archived Watched entry.
   const watchedEntry: WatchListCard = { ...current, watched: true, upcomingEpisodes: [], badge: null, watchedAt: new Date().toISOString() };
   const [next, ...rest] = current.upcomingEpisodes;
-  const replacement: WatchListCard | null = next ? makeLiveCard(current.show, next, rest) : null;
+  // A finale's badge travels with its Episode (see lib/data/finale.ts), so
+  // advancing onto one shows FINALE straight away rather than only after
+  // the next full reload.
+  const replacement: WatchListCard | null = next ? makeLiveCard(current.show, next, rest, withFinaleBadge(next, null)) : null;
 
   // Appended (not prepended): the newest watch sits at the bottom of Watched,
   // closest to Watch Next, rather than at the top.
@@ -162,6 +166,21 @@ function recomputeNewBadge(
     -Infinity
   );
   return restoredSeasonNumber > maxWatchedSeasonNumber ? "NEW" : null;
+}
+
+// recomputeNewBadge, with a finale taking precedence (same rule as
+// getLiveTrioSections) - FINALE/SERIES_FINALE, unlike LATEST, is fully
+// recoverable client-side since it's carried on the Episode itself.
+function recomputeBadge(
+  nextWatched: WatchListCard[],
+  showId: number,
+  restored: Episode,
+  rewatchStartedAt: string | null
+): WatchListCard["badge"] {
+  return withFinaleBadge(
+    restored,
+    recomputeNewBadge(nextWatched, showId, restored.seasonNumber, restored.episodeNumber, rewatchStartedAt)
+  );
 }
 
 // A show with zero watched episodes left anywhere reclassifies as Not
@@ -238,17 +257,14 @@ export function unwatchEpisode(
       upcomingEpisodes: [existing.episode, ...existing.upcomingEpisodes],
       watched: false,
       watchCount: 1,
-      badge: recomputeNewBadge(nextWatched, entry.show.id, entry.episode.seasonNumber, entry.episode.episodeNumber, rewatchStartedAt),
+      badge: recomputeBadge(nextWatched, entry.show.id, entry.episode, rewatchStartedAt),
     };
     return relocateBetweenActiveSections(sections, nextWatched, key, idx, rewound, rewatchStartedAt);
   }
 
   // No live card for this show anywhere (it was fully caught up).
   const targetKey = computeTargetSection(nextWatched, entry.show.id, entry.episode.airdate, rewatchStartedAt);
-  const badge =
-    targetKey === "notStarted"
-      ? null
-      : recomputeNewBadge(nextWatched, entry.show.id, entry.episode.seasonNumber, entry.episode.episodeNumber, rewatchStartedAt);
+  const badge = targetKey === "notStarted" ? null : recomputeBadge(nextWatched, entry.show.id, entry.episode, rewatchStartedAt);
   const restored = makeLiveCard(entry.show, entry.episode, [], badge);
   return { ...sections, watched: nextWatched, [targetKey]: [restored, ...sections[targetKey]] };
 }
@@ -312,7 +328,9 @@ export function markSeasonWatchedInSections(
     }
 
     const replacement: WatchListCard | null =
-      remainingQueue.length > 0 ? makeLiveCard(card.show, remainingQueue[0], remainingQueue.slice(1)) : null;
+      remainingQueue.length > 0
+        ? makeLiveCard(card.show, remainingQueue[0], remainingQueue.slice(1), withFinaleBadge(remainingQueue[0], null))
+        : null;
     const withWatched = { ...sections, watched: [...sections.watched, ...watchedEntries] };
 
     if (key === "notStarted") return relocateFromNotStarted(withWatched, idx, replacement);
@@ -351,7 +369,7 @@ export function unwatchSeasonInSections(
 
   const [first, ...rest] = episodesToRequeue;
   const targetKey = computeTargetSection(nextWatched, showId, first.airdate, rewatchStartedAt);
-  const restored = makeLiveCard(toRestore[0].show, first, rest);
+  const restored = makeLiveCard(toRestore[0].show, first, rest, targetKey === "notStarted" ? null : withFinaleBadge(first, null));
   return { ...sections, watched: nextWatched, [targetKey]: [restored, ...sections[targetKey]] };
 }
 

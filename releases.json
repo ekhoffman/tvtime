@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.4.50",
+    "date": "2026-12-16",
+    "entries": [
+      { "tag": "NEW", "text": "Finales now get a FINALE badge in your Watch List, and a show's very last episode gets a gold one" }
+    ]
+  },
+  {
     "version": "2.4.48",
     "date": "2026-11-20",
     "entries": [

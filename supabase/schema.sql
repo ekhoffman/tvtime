@@ -26,7 +26,12 @@ create table seasons (
   number int not null,
   episode_count int not null default 0,
   premiered date,
-  poster_url text
+  poster_url text,
+  -- TVMaze's episodeOrder: the season's *planned* episode count, often known
+  -- before every episode is listed (unlike episode_count, which only counts
+  -- what's been listed so far). Null when TVMaze doesn't know it. Drives the
+  -- Watch List's FINALE badge - see lib/data/finale.ts.
+  episode_order int
 );
 create index seasons_show_id_idx on seasons(show_id);
 

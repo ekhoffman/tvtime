@@ -35,6 +35,9 @@
   /* theme-independent */
   --color-neutral-check: #6b7280;
   --color-destructive: #e0663f;
+  /* Series finale badge - theme-independent, like destructive above. */
+  --badge-gold-bg: linear-gradient(135deg, #f7d774, #e2a93b);
+  --color-gold-text: #3d2a00;
 }
 
 [data-theme="light"] {

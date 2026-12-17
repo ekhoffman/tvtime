@@ -1,4 +1,4 @@
-type BadgeVariant = "chip" | "accent-soft" | "accent" | "neutral";
+type BadgeVariant = "chip" | "accent-soft" | "accent" | "neutral" | "gold";
 
 const VARIANT_STYLE: Record<BadgeVariant, React.CSSProperties> = {
   chip: { background: "var(--color-chip-bg)", color: "var(--color-chip-text)" },
@@ -9,6 +9,11 @@ const VARIANT_STYLE: Record<BadgeVariant, React.CSSProperties> = {
   // nearly invisible over light theme's light page background, so it has to
   // be a solid color rather than a blend.
   neutral: { background: "var(--color-neutral-check)", color: "#fff" },
+  // Reserved for once-per-show moments (the series finale) - same text as
+  // its everyday counterpart, so the treatment alone has to set it apart.
+  // Dark text rather than white: white on a gold fill this light doesn't
+  // meet contrast, and gold dark enough for white text reads as brown.
+  gold: { background: "var(--badge-gold-bg)", color: "var(--color-gold-text)" },
 };
 
 export function Badge({

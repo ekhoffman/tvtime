@@ -106,6 +106,26 @@ describe("advanceEpisode", () => {
     expect(result.watchNext[0].episode.id).toBe(2);
   });
 
+  it("shows FINALE as soon as the card advances onto a finale queued behind it", () => {
+    const e7 = episode(7, 1, 7);
+    const e8 = { ...episode(8, 1, 8), finale: "season" as const };
+    const sections = { ...emptySections(), watchNext: [card(e7, [e8])] };
+
+    const result = advanceEpisode(sections, "watchNext", 0);
+
+    expect(result.watchNext[0].badge).toBe("FINALE");
+  });
+
+  it("shows the series-finale badge when advancing onto a series finale", () => {
+    const e7 = episode(7, 1, 7);
+    const e8 = { ...episode(8, 1, 8), finale: "series" as const };
+    const sections = { ...emptySections(), watchNext: [card(e7, [e8])] };
+
+    const result = advanceEpisode(sections, "watchNext", 0);
+
+    expect(result.watchNext[0].badge).toBe("SERIES_FINALE");
+  });
+
   it("just drops a fully-caught-up Watch Later card rather than moving an empty one", () => {
     const e1 = episode(1, 1, 1);
     const sections = { ...emptySections(), watchLater: [card(e1)] };
@@ -186,6 +206,19 @@ describe("unwatchEpisode", () => {
     const result = unwatchEpisode(sections, 1);
 
     expect(result.watchNext[0].badge).toBe("PREMIERE");
+  });
+
+  it("restores FINALE over PREMIERE when the unwatched entry is a one-episode season's finale", () => {
+    const s2 = episode(1, 2, 1, daysAgo(200));
+    const s3Only = { ...episode(2, 3, 1, daysAgo(8)), finale: "season" as const };
+    const alreadyWatched = { ...card(s2), watched: true, watchedAt: daysAgo(1) };
+    const justUnwatched = { ...card(s3Only), watched: true };
+    const sections = { ...emptySections(), watched: [alreadyWatched, justUnwatched] };
+
+    const result = unwatchEpisode(sections, 1);
+
+    expect(result.watchNext[0].episode.id).toBe(2);
+    expect(result.watchNext[0].badge).toBe("FINALE");
   });
 
   it("awards a PREMIERE badge for episode 1 even when it isn't ahead of the show's watch history", () => {

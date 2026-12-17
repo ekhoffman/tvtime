@@ -165,6 +165,7 @@ async function ensureShowCachedUncached(showId: number): Promise<void> {
             episode_count: episodes.filter((e) => e.season === s.number && e.type === "regular").length,
             premiered: toDateOrNull(s.premiereDate),
             poster_url: s.image?.medium ?? s.image?.original ?? null,
+            episode_order: s.episodeOrder ?? null,
           })),
         )
       : Promise.resolve({ error: null }),

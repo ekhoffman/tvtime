@@ -135,6 +135,7 @@ async function refreshShow(supabase: ReturnType<typeof createClient>, showId: nu
         episode_count: episodes.filter((e) => e.season === s.number && e.type === "regular").length,
         premiered: toDateOrNull(s.premiereDate),
         poster_url: s.image?.medium ?? s.image?.original ?? null,
+        episode_order: s.episodeOrder ?? null,
       })),
     );
     if (error) throw new Error(`Failed to upsert seasons for show ${showId}: ${error.message}`);

@@ -1,4 +1,5 @@
-import type { Episode, ShowSummary, WatchedPage, WatchListCard, WatchListSections } from "@/lib/data/types";
+import type { Episode, ShowSummary, WatchedPage, WatchListBadge, WatchListCard, WatchListSections } from "@/lib/data/types";
+import { computeFinales, withFinaleBadge } from "@/lib/data/finale";
 import { hasAired } from "@/lib/data/episode-utils";
 import { createClient } from "@/lib/supabase/client";
 
@@ -255,7 +256,7 @@ export async function getLiveTrioSections(
   const { showIds, addedAtByShow, watchedSectionDays, rewatchStartedAtByShow } = tracked;
   if (showIds.length === 0) return empty;
 
-  const [showRows, episodeRows, watchedRows] = await Promise.all([
+  const [showRows, episodeRows, watchedRows, seasonRows] = await Promise.all([
     supabase
       .from("shows")
       .select("id, name, poster_url, network, premiered, status")
@@ -280,7 +281,24 @@ export async function getLiveTrioSections(
         .order("episode_id")
         .range(from, to),
     ),
+    // Only for the FINALE badge's planned-season-length check (see
+    // lib/data/finale.ts) - small next to the episodes fetch above.
+    fetchAllRows((from, to, withCount) =>
+      supabase
+        .from("seasons")
+        .select("id, show_id, number, episode_order", withCount ? { count: "exact" } : undefined)
+        .in("show_id", showIds)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
+
+  const episodeOrderBySeasonByShow = new Map<number, Map<number, number | null>>();
+  for (const s of seasonRows) {
+    const bySeason = episodeOrderBySeasonByShow.get(s.show_id) ?? new Map<number, number | null>();
+    bySeason.set(s.number, s.episode_order);
+    episodeOrderBySeasonByShow.set(s.show_id, bySeason);
+  }
 
   const watchedByEpisodeId = new Map(watchedRows.map((w) => [w.episode_id, w]));
   const showById = new Map((showRows ?? []).map((s) => [s.id, s]));
@@ -321,6 +339,14 @@ export async function getLiveTrioSections(
     if (!showRow) continue; // cache miss (show removed from TVMaze, etc.) - nothing to render
     const show = toShowSummary(showRow);
     const episodes = (episodesByShow.get(showId) ?? []).sort(compareEpisodeOrder);
+    // Stamped onto the Episode objects themselves (not just the current
+    // card's badge) so a finale still sitting in the queue picks up its
+    // badge when the card advances to it client-side - see advanceEpisode.
+    const finales = computeFinales(episodes, showRow.status, episodeOrderBySeasonByShow.get(showId) ?? new Map());
+    for (const ep of episodes) {
+      const kind = finales.get(ep.id);
+      if (kind) ep.finale = kind;
+    }
     // A card's "current"/upcoming episode should never be one that hasn't
     // aired yet - the list is only meant to grow to include an episode once
     // it's actually out, not the moment TVMaze has it scheduled.
@@ -361,10 +387,11 @@ export async function getLiveTrioSections(
     const lastWatchedAt = watchedEpisodes.reduce((max, e) => Math.max(max, new Date(e.watched!.watched_at).getTime()), -Infinity);
     const maxWatchedSeasonNumber = watchedEpisodes.reduce((max, e) => Math.max(max, e.episode.seasonNumber), -Infinity);
 
-    let badge: "LATEST" | "NEW" | "PREMIERE" | null = null;
-    if (current.episodeNumber === 1) badge = "PREMIERE";
-    else if (current.seasonNumber > maxWatchedSeasonNumber) badge = "NEW";
-    else if (upcoming.length === 0 && showRow.status === "Running") badge = "LATEST";
+    let premiereBadge: WatchListBadge | null = null;
+    if (current.episodeNumber === 1) premiereBadge = "PREMIERE";
+    else if (current.seasonNumber > maxWatchedSeasonNumber) premiereBadge = "NEW";
+    else if (upcoming.length === 0 && showRow.status === "Running") premiereBadge = "LATEST";
+    const badge = withFinaleBadge(current, premiereBadge);
 
     const card: WatchListCard = { show, episode: current, watched: false, watchCount: 1, upcomingEpisodes: upcoming, badge };
     // Active either because the user watched something recently, or because
@@ -383,7 +410,9 @@ export async function getLiveTrioSections(
     // and much narrower than - the "isActive" hiatus-revival exception
     // above: an ordinary new episode of a show already mid-season (no badge)
     // never spotlights, it just sorts by lastWatchedAt like everything else.
-    const isRecentPremiere = (badge === "PREMIERE" || badge === "NEW") && now - airedAt <= premiereSpotlightWindowMs;
+    // Keyed off premiereBadge, not the displayed badge - a one-episode
+    // season displays FINALE but is still a premiere worth spotlighting.
+    const isRecentPremiere = (premiereBadge === "PREMIERE" || premiereBadge === "NEW") && now - airedAt <= premiereSpotlightWindowMs;
     (isActive ? activeCards : laterCards).push({ card, lastWatchedAt, isRecentPremiere, airedAt });
   }
 
