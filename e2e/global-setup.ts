@@ -37,6 +37,21 @@ export default async function globalSetup(config: FullConfig) {
   await page.getByRole("button", { name: "Sign In" }).click();
   await page.waitForURL(baseURL + "/");
 
+  // The app saves the Watch List on-device after loading it (see
+  // lib/state/watch-list-cache.ts) - whether that lands before the snapshot
+  // below is a race. Clearing it keeps every spec starting from the same
+  // state: no saved copy, unless a spec creates one itself. Waits for the
+  // (debounced) save to actually happen first, so it can't land after the
+  // clear and sneak into the snapshot anyway.
+  await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("tvtime:watch-list-cache:")), undefined, {
+    timeout: 30_000,
+  });
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("tvtime:watch-list-cache:")) localStorage.removeItem(key);
+    }
+  });
+
   await page.context().storageState({ path: AUTH_FILE });
   await browser.close();
 }

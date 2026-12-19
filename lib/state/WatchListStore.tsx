@@ -29,6 +29,7 @@ import {
   type SectionKey,
 } from "@/lib/state/watch-list-reducers";
 import { canApplyRefresh } from "@/lib/state/watch-list-refresh";
+import { saveCachedWatchList } from "@/lib/state/watch-list-cache";
 
 export type { SectionKey } from "@/lib/state/watch-list-reducers";
 
@@ -41,7 +42,20 @@ export type LiveTrioLoad = {
   rewatchStartedAtByShow: Map<number, string>;
   /** Date.now() when this fetch began - see canApplyRefresh. */
   fetchStartedAt: number;
+  /** Read from the on-device copy (watch-list-cache.ts) rather than fetched -
+   *  shown immediately on open, then replaced by the real fetch. */
+  fromCache?: boolean;
 };
+
+/** The Watched section's first page, as AppProviders hands it over - see
+ *  LiveTrioLoad, whose fetchStartedAt/fromCache this mirrors. */
+export type HistoryLoad = {
+  page: WatchedPage;
+  fetchStartedAt: number;
+  fromCache?: boolean;
+};
+
+export type RefetchKind = "history" | "liveTrio";
 // Re-exported so no consumer's import path changes - see
 // watch-list-derivations.ts for the pure implementations and why they moved.
 export { findResumePoint, isShowFullyWatched, resolveEpisodeWatchCount, resolveEpisodeWatched, resolveSeason } from "@/lib/state/watch-list-derivations";
@@ -171,11 +185,17 @@ type PersistFailure = {
 export function WatchListStoreProvider({
   historyData,
   liveTrioData,
+  requestRefetch,
   children,
 }: {
-  historyData: WatchedPage | null;
-  /** Null until the first fetch resolves; replaced by each later refresh. */
+  /** Null until the first page arrives (from the on-device copy or a fetch). */
+  historyData: HistoryLoad | null;
+  /** Null until the first load arrives; replaced by each later refresh. */
   liveTrioData: LiveTrioLoad | null;
+  /** Asks AppProviders to fetch that piece again - used when a fresh fetch
+   *  meant to replace on-device data had to be dropped (see
+   *  scheduleRefetch). Must be a stable function. */
+  requestRefetch: (kind: RefetchKind) => void;
   children: React.ReactNode;
 }) {
   const { id: userId } = useUser();
@@ -183,6 +203,48 @@ export function WatchListStoreProvider({
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [liveTrioLoaded, setLiveTrioLoaded] = useState(false);
   const [loadingMoreWatched, setLoadingMoreWatched] = useState(false);
+
+  // Write activity as of right now, read synchronously by the load effects
+  // below - refs rather than state (pendingWrites is state, but only for
+  // rendering its test marker) since those effects need the value at the
+  // moment data arrives, not as of the last render.
+  const writesInFlight = useRef(0);
+  const lastWriteActivityAt = useRef(0);
+  const liveTrioApplied = useRef(false);
+  // Whether what's on screen for each piece is still the on-device copy
+  // (see watch-list-cache.ts) rather than real fetched data.
+  const historyFromCache = useRef(false);
+  const liveTrioFromCache = useRef(false);
+  const pendingRefetches = useRef(new Set<RefetchKind>());
+
+  // Re-requests any fetch that was dropped while on-device data was showing,
+  // once no write is in flight. Normally a dropped refresh just waits for the
+  // next one (see canApplyRefresh), but here that would leave the saved copy
+  // - possibly with trimmed episode queues - on screen for up to
+  // WATCH_LIST_POLL_INTERVAL_MS. Called both when a fetch is dropped and
+  // whenever a write settles.
+  function flushRefetches() {
+    if (writesInFlight.current > 0 || pendingRefetches.current.size === 0) return;
+    const kinds = [...pendingRefetches.current];
+    pendingRefetches.current.clear();
+    // A short delay so the new fetch's fetchStartedAt lands strictly after
+    // the last write's lastActivityAt - canApplyRefresh treats ties as unsafe.
+    setTimeout(() => kinds.forEach((kind) => requestRefetch(kind)), 10);
+  }
+
+  function scheduleRefetch(kind: RefetchKind) {
+    pendingRefetches.current.add(kind);
+    flushRefetches();
+  }
+
+  // Applies on-device data unconditionally (it's only ever the first thing
+  // shown). Fetched data replacing on-device data goes through the same
+  // write-overlap check as a background refresh: a fetch that ran while the
+  // user was tapping checkmarks on the saved copy may predate those writes,
+  // and applying it would silently undo them on screen.
+  function canReplaceCachedData(fetchStartedAt: number) {
+    return canApplyRefresh(fetchStartedAt, { inFlight: writesInFlight.current, lastActivityAt: lastWriteActivityAt.current });
+  }
 
   // Two separate effects (not one) - each merges its own piece into
   // `sections` and flips its own loaded flag the instant that piece's prop
@@ -194,36 +256,46 @@ export function WatchListStoreProvider({
   // (markWatched, etc.) further edits this same `sections` state directly.
   useEffect(() => {
     if (historyData === null) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSections((prev) => ({ ...prev, watched: historyData.cards, hasMoreWatched: historyData.hasMore }));
+    if (historyFromCache.current && !historyData.fromCache && !canReplaceCachedData(historyData.fetchStartedAt)) {
+      scheduleRefetch("history");
+      return;
+    }
+    historyFromCache.current = Boolean(historyData.fromCache);
+    setSections((prev) => ({ ...prev, watched: historyData.page.cards, hasMoreWatched: historyData.page.hasMore }));
     setHistoryLoaded(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyData]);
-
-  // Write activity as of right now, read synchronously by the liveTrioData
-  // effect below - refs rather than state (pendingWrites is state, but only
-  // for rendering its test marker) since that effect needs the value at the
-  // moment a refresh arrives, not as of the last render.
-  const writesInFlight = useRef(0);
-  const lastWriteActivityAt = useRef(0);
-  const liveTrioApplied = useRef(false);
 
   const [rewatchBoundaries, setRewatchBoundaries] = useState<Map<number, string>>(new Map());
 
-  // The initial load always applies. A later background refresh (see
-  // AppProviders) is dropped if a write overlapped it - see canApplyRefresh.
+  // The first load always applies. A later one (a background refresh, or the
+  // real fetch replacing on-device data) is dropped if a write overlapped it
+  // - see canApplyRefresh.
   useEffect(() => {
     if (liveTrioData === null) return;
-    if (
-      liveTrioApplied.current &&
-      !canApplyRefresh(liveTrioData.fetchStartedAt, { inFlight: writesInFlight.current, lastActivityAt: lastWriteActivityAt.current })
-    ) {
+    if (liveTrioApplied.current && !canReplaceCachedData(liveTrioData.fetchStartedAt)) {
+      if (liveTrioFromCache.current) scheduleRefetch("liveTrio");
       return;
     }
     liveTrioApplied.current = true;
+    liveTrioFromCache.current = Boolean(liveTrioData.fromCache);
     setSections((prev) => ({ ...prev, ...liveTrioData.sections }));
     setRewatchBoundaries(liveTrioData.rewatchStartedAtByShow);
     setLiveTrioLoaded(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveTrioData]);
+
+  // Keeps the on-device copy current - including the user's own taps, so
+  // the next open starts from what they last saw. Only once both pieces are
+  // real fetched data, so the saved copy is never just re-saved over itself
+  // (which would also keep pushing its savedAt forward). Debounced: for a
+  // large account this serializes a sizable object, and a run of taps only
+  // needs the last state saved.
+  useEffect(() => {
+    if (!historyLoaded || !liveTrioLoaded || historyFromCache.current || liveTrioFromCache.current) return;
+    const timer = setTimeout(() => saveCachedWatchList(userId, sections, rewatchBoundaries), 500);
+    return () => clearTimeout(timer);
+  }, [userId, sections, rewatchBoundaries, historyLoaded, liveTrioLoaded]);
 
   const [returnHomeSignal, setReturnHomeSignal] = useState(0);
   const [localOverrides, setLocalOverrides] = useState<Map<number, { watched: boolean; watchCount: number }>>(
@@ -278,6 +350,7 @@ export function WatchListStoreProvider({
         writesInFlight.current--;
         lastWriteActivityAt.current = Date.now();
         setPendingWrites((n) => n - 1);
+        flushRefetches();
       });
   }
 

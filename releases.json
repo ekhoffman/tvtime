@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.4.51",
+    "date": "2026-12-19",
+    "entries": [
+      { "tag": "FIX", "text": "The Watch List now opens instantly, showing your list from last time while it refreshes in the background" }
+    ]
+  },
+  {
     "version": "2.4.50",
     "date": "2026-12-16",
     "entries": [

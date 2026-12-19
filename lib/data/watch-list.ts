@@ -27,6 +27,8 @@ const FETCH_PAGE_SIZE = 10000;
 // How long a season/series premiere gets top billing in Watch Next before
 // falling back to normal most-recently-watched ordering.
 const PREMIERE_SPOTLIGHT_DAYS = 21;
+// See getLiveTrioSections' episodes query for why this isn't "*".
+const EPISODE_LIST_COLUMNS = "id, show_id, season_id, season_number, episode_number, name, airdate, airstamp, image_url, type";
 
 // episodeNumber is only ever null for specials, which never reach this
 // function - they're filtered out before episodesByShow is built below.
@@ -262,11 +264,18 @@ export async function getLiveTrioSections(
       .select("id, name, poster_url, network, premiered, status")
       .in("id", showIds)
       .then((r) => r.data ?? []),
+    // Only the columns a card actually renders or classifies on, and only
+    // regular episodes - specials are dropped below anyway. Notably no
+    // `summary`: nothing on the Watch List shows one (the Episode Sheet
+    // fetches its own full episode - see getEpisodeDetail), and summaries
+    // were over half of this payload - about 4 MB of a 7.4 MB download on
+    // every app open for the largest real account (682 shows, ~19k episodes).
     fetchAllRows((from, to, withCount) =>
       supabase
         .from("episodes")
-        .select("*", withCount ? { count: "exact" } : undefined)
+        .select(EPISODE_LIST_COLUMNS, withCount ? { count: "exact" } : undefined)
         .in("show_id", showIds)
+        .eq("type", "regular")
         .order("id")
         .range(from, to),
     ),
@@ -315,7 +324,8 @@ export async function getLiveTrioSections(
       seasonNumber: e.season_number,
       episodeNumber: e.episode_number,
       name: e.name,
-      summary: e.summary ?? "",
+      // Deliberately not fetched - see the episodes query above.
+      summary: "",
       airdate: e.airdate ?? "",
       airstamp: e.airstamp ?? undefined,
       imageUrl: e.image_url ?? undefined,

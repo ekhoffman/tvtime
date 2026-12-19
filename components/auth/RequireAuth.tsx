@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { AuthSessionContext } from "@/lib/state/AuthSessionContext";
 import { LoadingScreen } from "@/components/layout/LoadingScreen";
 import { isStandalonePWA } from "@/lib/pwa/isStandalonePWA";
+import { clearCachedWatchLists } from "@/lib/state/watch-list-cache";
 
 type AuthStatus = "loading" | "authed" | "anon";
 
@@ -58,6 +59,10 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
         supabase.auth.signOut();
         return;
       }
+      // Covers every way out of a session (Settings' sign-out, the age cap
+      // above, a sign-out in another tab) - the on-device Watch List copy
+      // must never outlive the account it belongs to on a shared device.
+      if (!session) clearCachedWatchLists();
       setSession(session);
       setStatus(session ? "authed" : "anon");
     }

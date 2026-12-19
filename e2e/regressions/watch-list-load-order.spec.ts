@@ -32,6 +32,15 @@ test("Watch List shows only a Watch Next skeleton while loading, then lands scro
     await route.continue();
   });
 
+  // This is about the first-ever open (no on-device copy - see
+  // watch-list-instant-open.spec.ts for the reopen case), so make sure
+  // there's nothing saved for the app to show instead of the skeleton.
+  await page.addInitScript(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("tvtime:watch-list-cache:")) localStorage.removeItem(key);
+    }
+  });
+
   await page.goto("/");
 
   // Watch Next's own skeleton (cards + label) should be visible while

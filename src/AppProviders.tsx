@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { UserProvider } from "@/lib/state/UserProvider";
-import { WatchListStoreProvider, type LiveTrioLoad } from "@/lib/state/WatchListStore";
+import { WatchListStoreProvider, type HistoryLoad, type LiveTrioLoad, type RefetchKind } from "@/lib/state/WatchListStore";
+import { loadCachedWatchList } from "@/lib/state/watch-list-cache";
 import { isWatchListStale, WATCH_LIST_POLL_INTERVAL_MS } from "@/lib/state/watch-list-refresh";
 import { useAuthSession } from "@/lib/state/AuthSessionContext";
 import { fetchTrackedShowsInfo, fetchWatchedPage, getLiveTrioSections } from "@/lib/data/watch-list";
 import { createClient } from "@/lib/supabase/client";
-import type { UserProfile, WatchedPage } from "@/lib/data/types";
+import type { UserProfile } from "@/lib/data/types";
 import { recordRouteChange } from "@/lib/bugReport/context";
 import { BugReportLauncher } from "@/components/bugReport/BugReportLauncher";
 import { ErrorBanner } from "@/components/ui/ErrorBanner";
@@ -44,8 +45,36 @@ export function AppProviders({ children }: { children: ReactNode }) {
     email: session.user.email ?? "",
     pendingEmail: session.user.new_email || undefined,
   };
-  const [historyData, setHistoryData] = useState<WatchedPage | null>(null);
-  const [liveTrioData, setLiveTrioData] = useState<LiveTrioLoad | null>(null);
+  // The last Watch List this device saw (see watch-list-cache.ts), shown
+  // immediately so reopening the app doesn't sit on a skeleton while the
+  // fetches below run - they still always run, and replace it on arrival.
+  // Read once, at mount: localStorage is synchronous, and reading it in a
+  // state initializer (rather than an effect) is what lets the very first
+  // render already have real cards.
+  const [cached] = useState(() => loadCachedWatchList(user.id));
+  const [historyData, setHistoryData] = useState<HistoryLoad | null>(() =>
+    cached
+      ? {
+          page: { cards: cached.sections.watched, hasMore: cached.sections.hasMoreWatched },
+          fetchStartedAt: cached.savedAt,
+          fromCache: true,
+        }
+      : null
+  );
+  const [liveTrioData, setLiveTrioData] = useState<LiveTrioLoad | null>(() =>
+    cached
+      ? {
+          sections: {
+            watchNext: cached.sections.watchNext,
+            watchLater: cached.sections.watchLater,
+            notStarted: cached.sections.notStarted,
+          },
+          rewatchStartedAtByShow: cached.rewatchStartedAtByShow,
+          fetchStartedAt: cached.savedAt,
+          fromCache: true,
+        }
+      : null
+  );
   const [historyError, setHistoryError] = useState(false);
   const [liveTrioError, setLiveTrioError] = useState(false);
   // Bumping either token re-runs only that fetch's effect below (see the
@@ -80,11 +109,12 @@ export function AppProviders({ children }: { children: ReactNode }) {
   useEffect(() => {
     let ignore = false;
     const supabase = createClient();
+    const fetchStartedAt = Date.now();
 
     fetchWatchedPage(supabase, user.id, 0)
       .then((page) => {
         if (ignore) return;
-        setHistoryData(page);
+        setHistoryData({ page, fetchStartedAt });
         setHistoryError(false);
       })
       .catch(() => {
@@ -95,6 +125,13 @@ export function AppProviders({ children }: { children: ReactNode }) {
       ignore = true;
     };
   }, [user.id, historyRetryToken]);
+
+  // See WatchListStoreProvider's scheduleRefetch. The retry tokens are just
+  // "run this fetch again" counters, so they double as the refetch trigger.
+  const requestRefetch = useCallback((kind: RefetchKind) => {
+    if (kind === "history") setHistoryRetryToken((t) => t + 1);
+    else setLiveTrioRetryToken((t) => t + 1);
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -142,7 +179,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   return (
     <UserProvider initial={user}>
-      <WatchListStoreProvider historyData={historyData} liveTrioData={liveTrioData}>
+      <WatchListStoreProvider historyData={historyData} liveTrioData={liveTrioData} requestRefetch={requestRefetch}>
         {(historyError || liveTrioError) && (
           <div className="px-5 pt-3.5">
             <ErrorBanner
