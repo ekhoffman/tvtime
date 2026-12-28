@@ -276,8 +276,8 @@ create index refresh_job_runs_ran_at_idx on refresh_job_runs(ran_at);
 -- to Edge Functions. Caught by Supabase's own security advisor.
 alter table refresh_job_runs enable row level security;
 
--- refresh-shows-report also needs a RESEND_API_KEY Edge Function secret
--- (`supabase secrets set RESEND_API_KEY=...` or Dashboard > Edge Functions >
+-- refresh-shows-report also needs RESEND_API_KEY and REPORT_TO (the address the
+-- email goes to) Edge Function secrets (`supabase secrets set NAME=...` or Dashboard > Edge Functions >
 -- Secrets) — set as a function secret rather than a Vault entry like the
 -- ones above because it's read via Deno.env.get, not a SQL query.
 
@@ -340,8 +340,9 @@ alter table bug_report_submissions add column context jsonb;
 -- The bug-report Edge Function also needs these secrets
 -- (`supabase secrets set GITHUB_TOKEN=... GITHUB_REPO_OWNER=... GITHUB_REPO_NAME=...`
 -- or Dashboard > Edge Functions > Secrets): GITHUB_TOKEN (fine-grained PAT,
--- Issues: Read and write only, scoped to this repo), GITHUB_REPO_OWNER,
--- GITHUB_REPO_NAME.
+-- Issues: Read and write only, scoped to the reports repo), GITHUB_REPO_OWNER,
+-- GITHUB_REPO_NAME. Reports include the reporter's email, so that repo must be
+-- a private one, separate from this one.
 
 -- ── Migration: show-level rewatch epoch ─────────────────────────────────────
 -- Replaces the never-used rewatch_active boolean with a real timestamp

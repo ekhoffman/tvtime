@@ -13,7 +13,6 @@
 // escalated — until the pattern holds for 3 days running.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const REPORT_TO = "you@example.com";
 const REPORT_FROM = "TV Tracker <onboarding@resend.dev>"; // Resend's shared sandbox sender — works without a verified domain
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ATTENTION_STREAK_DAYS = 3;
@@ -68,6 +67,7 @@ Deno.serve(async () => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   );
   const resendApiKey = Deno.env.get("RESEND_API_KEY")!;
+  const reportTo = Deno.env.get("REPORT_TO")!; // where the daily email goes
 
   const since = new Date(Date.now() - DAY_MS).toISOString();
   const { data: runs, error } = await supabase
@@ -164,7 +164,7 @@ Deno.serve(async () => {
     },
     body: JSON.stringify({
       from: REPORT_FROM,
-      to: [REPORT_TO],
+      to: [reportTo],
       subject,
       html,
     }),
