@@ -105,27 +105,39 @@ create table user_settings (
 );
 
 -- ── Row-Level Security ──────────────────────────────────────────────────────
--- Shared metadata: readable by any authenticated user. Writes come only from
--- the server (TVMaze sync + refresh poller cron) using the service_role key, which
--- bypasses RLS entirely — so no insert/update/delete policies are defined here.
+-- Shared metadata, cached from TVMaze. The refresh poller cron uses the
+-- service_role key, which bypasses RLS; the app itself uses the policies below.
 
 alter table shows enable row level security;
 alter table seasons enable row level security;
 alter table episodes enable row level security;
 alter table cast_members enable row level security;
 
--- Full CRUD for authenticated users, not just select: the app fetches+caches
--- a show from TVMaze the first time either user tracks it, so both reads and
--- the cache-fill writes need to go through here. This app has exactly two
--- trusted users with no open signup, so the only isolation that matters is
--- per-user data below, not locking non-existent untrusted users out of a
--- shared, read-mostly TVMaze mirror.
-create policy "Authenticated users can read/write shows cache"
-  on shows for all to authenticated using (true) with check (true);
-create policy "Authenticated users can read/write seasons cache"
-  on seasons for all to authenticated using (true) with check (true);
-create policy "Authenticated users can read/write episodes cache"
-  on episodes for all to authenticated using (true) with check (true);
+-- Authenticated users can read, add and update, not just read: the app
+-- fetches+caches a show from TVMaze the first time any user tracks it, so the
+-- cache-fill writes need to go through here. Deletes are deliberately not
+-- allowed on shows/seasons/episodes: they would cascade into every user's
+-- tracked_shows/watched_episodes, and the app never does them. cast_members
+-- allows deletes because the app replaces a show's cast by delete + insert,
+-- and nothing cascades from it. Sign-ups are turned off in Supabase Auth.
+create policy "Authenticated users can read shows cache"
+  on shows for select to authenticated using (true);
+create policy "Authenticated users can add to shows cache"
+  on shows for insert to authenticated with check (true);
+create policy "Authenticated users can update shows cache"
+  on shows for update to authenticated using (true) with check (true);
+create policy "Authenticated users can read seasons cache"
+  on seasons for select to authenticated using (true);
+create policy "Authenticated users can add to seasons cache"
+  on seasons for insert to authenticated with check (true);
+create policy "Authenticated users can update seasons cache"
+  on seasons for update to authenticated using (true) with check (true);
+create policy "Authenticated users can read episodes cache"
+  on episodes for select to authenticated using (true);
+create policy "Authenticated users can add to episodes cache"
+  on episodes for insert to authenticated with check (true);
+create policy "Authenticated users can update episodes cache"
+  on episodes for update to authenticated using (true) with check (true);
 create policy "Authenticated users can read/write cast_members cache"
   on cast_members for all to authenticated using (true) with check (true);
 
