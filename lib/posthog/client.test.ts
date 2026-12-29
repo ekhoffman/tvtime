@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 
 const captureException = vi.fn();
 vi.mock("posthog-js", () => ({
-  default: { init: vi.fn(), get_session_id: vi.fn(), captureException },
+  default: { init: vi.fn(), captureException },
 }));
 
 // reportError is ErrorBoundary's reporting path for render-tree crashes

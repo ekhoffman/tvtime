@@ -6,7 +6,6 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_PUBLISHABLE_KEY: string;
   readonly VITE_POSTHOG_KEY: string;
   readonly VITE_POSTHOG_HOST: string;
-  readonly VITE_POSTHOG_PROJECT_ID: string;
   readonly VITE_APP_ENV: string;
   /** TMDB v3 API key or v4 read-access token - only used to resolve per-episode IMDb ids. Optional: the IMDb chip is simply hidden without it. */
   readonly VITE_TMDB_API_KEY?: string;

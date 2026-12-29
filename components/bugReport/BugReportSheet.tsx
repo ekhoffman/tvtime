@@ -4,7 +4,6 @@ import { useState } from "react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { createClient } from "@/lib/supabase/client";
 import { buildBugReportPayload } from "@/lib/bugReport/context";
-import { getReplayUrl } from "@/lib/posthog/client";
 
 // Combines the addendum §3.2's two fields ("what went wrong" + optional
 // "what were you trying to do") into the single open-ended textarea the
@@ -46,7 +45,6 @@ export function BugReportSheet({ open, onClose }: { open: boolean; onClose: () =
     const context = buildBugReportPayload({
       env: import.meta.env.VITE_APP_ENV,
       commitSha: import.meta.env.VITE_COMMIT_SHA,
-      replayUrl: getReplayUrl(),
     });
 
     const supabase = createClient();

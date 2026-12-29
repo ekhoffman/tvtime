@@ -146,14 +146,13 @@ export interface BugReportPayload {
   viewport: string;
   timezone: string;
   locale: string;
-  replayUrl: string | null;
   pageContext: Record<string, unknown> | null;
   recentNavigation: RouteEntry[];
   recentConsoleErrors: ConsoleErrorEntry[];
   recentFailedRequests: FailedRequestEntry[];
 }
 
-export function buildBugReportPayload(extra: { env: string; commitSha: string; replayUrl: string | null }): BugReportPayload {
+export function buildBugReportPayload(extra: { env: string; commitSha: string }): BugReportPayload {
   const payload: BugReportPayload = {
     env: extra.env,
     commitSha: extra.commitSha,
@@ -162,7 +161,6 @@ export function buildBugReportPayload(extra: { env: string; commitSha: string; r
     viewport: `${window.innerWidth}x${window.innerHeight}`,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     locale: navigator.language,
-    replayUrl: extra.replayUrl,
     pageContext: currentPageContext,
     recentNavigation: [...routeHistory],
     recentConsoleErrors: [...consoleErrors],
