@@ -61,11 +61,32 @@ function lastNDaysUnhealthy(rows: RunRow[], n: number): boolean {
   return true;
 }
 
-Deno.serve(async () => {
+// Only the pg_cron timers may run this. The platform's own JWT check accepts the
+// public anon key, which ships in the frontend, so the timers also send a
+// secret kept in Vault (see schema.sql's "Migration: cron secret"). Retried
+// because a failed lookup would otherwise skip a whole scheduled run.
+async function isCronRequest(req: Request, supabase: any): Promise<boolean> {
+  const candidate = req.headers.get("x-cron-secret");
+  if (!candidate) return false;
+  for (let attempt = 1; ; attempt++) {
+    const { data, error } = await supabase.rpc("is_cron_secret", { candidate });
+    if (!error) return data === true;
+    if (attempt === 3) throw new Error(`Could not check the cron secret: ${error.message}`);
+    await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+  }
+}
+
+Deno.serve(async (req) => {
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   );
+  if (!(await isCronRequest(req, supabase))) {
+    return new Response(JSON.stringify({ error: "Forbidden" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
   const resendApiKey = Deno.env.get("RESEND_API_KEY")!;
   const reportTo = Deno.env.get("REPORT_TO")!; // where the daily email goes
 

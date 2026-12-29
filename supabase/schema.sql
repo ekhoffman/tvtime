@@ -230,6 +230,32 @@ create extension if not exists pg_net;
 select vault.create_secret('https://hrxeqwpsyicvbnvswmxr.supabase.co', 'project_url');
 select vault.create_secret('<anon key — see Settings > API in the Supabase dashboard>', 'anon_key');
 
+-- Migration: cron secret. The anon key above is public, so on its own it would
+-- let anyone run the scheduled functions. The timers also send this random
+-- secret, and each function checks it with is_cron_secret before doing any
+-- work. It's generated here and only ever lives in Vault.
+select vault.create_secret(
+  replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
+  'cron_secret',
+  'Sent by the pg_cron timers so the scheduled Edge Functions can refuse anyone else'
+)
+where not exists (select 1 from vault.secrets where name = 'cron_secret');
+
+create or replace function public.is_cron_secret(candidate text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from vault.decrypted_secrets
+    where name = 'cron_secret' and decrypted_secret = candidate
+  );
+$$;
+revoke execute on function public.is_cron_secret(text) from public, anon, authenticated;
+grant execute on function public.is_cron_secret(text) to service_role;
+
 select cron.schedule(
   'refresh-shows-poller',
   '*/5 * * * *',
@@ -238,7 +264,8 @@ select cron.schedule(
       url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/refresh-shows',
       headers := jsonb_build_object(
         'Content-Type', 'application/json',
-        'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'anon_key')
+        'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'anon_key'),
+        'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')
       ),
       body := '{}'::jsonb,
       timeout_milliseconds := 120000
@@ -289,7 +316,8 @@ select cron.schedule(
       url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/refresh-shows-report',
       headers := jsonb_build_object(
         'Content-Type', 'application/json',
-        'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'anon_key')
+        'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'anon_key'),
+        'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')
       ),
       body := '{}'::jsonb,
       timeout_milliseconds := 30000
@@ -486,7 +514,8 @@ select cron.schedule(
       url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/compare-schedule-sources',
       headers := jsonb_build_object(
         'Content-Type', 'application/json',
-        'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'anon_key')
+        'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'anon_key'),
+        'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')
       ),
       body := '{}'::jsonb,
       timeout_milliseconds := 120000
