@@ -12,13 +12,21 @@ describe("isOutdated", () => {
     expect(isOutdated(build("aaa"), build("aaa"))).toBe(false);
   });
 
-  it("is true when a different commit is deployed", () => {
+  it("is true when a newer version is deployed", () => {
     expect(isOutdated(build("aaa"), build("bbb", "1.0.1"))).toBe(true);
   });
 
+  it("is false when a different commit is deployed under the same version", () => {
+    expect(isOutdated(build("aaa"), build("bbb"))).toBe(false);
+  });
+
+  it("is false when the deployed version is older (a rollback)", () => {
+    expect(isOutdated(build("aaa", "1.0.1"), build("bbb", "1.0.0"))).toBe(false);
+  });
+
   it("never nags a local (non-deployed) build, or a local version.json", () => {
-    expect(isOutdated(build("local"), build("bbb"))).toBe(false);
-    expect(isOutdated(build("aaa"), build("local"))).toBe(false);
+    expect(isOutdated(build("local"), build("bbb", "1.0.1"))).toBe(false);
+    expect(isOutdated(build("aaa"), build("local", "1.0.1"))).toBe(false);
   });
 });
 

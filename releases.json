@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.4.52",
+    "date": "2027-01-01",
+    "entries": [
+      { "tag": "FIX", "text": "The app no longer asks you to update when you're already on the newest version" }
+    ]
+  },
+  {
     "version": "2.4.51",
     "date": "2026-12-19",
     "entries": [

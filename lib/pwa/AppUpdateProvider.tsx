@@ -11,7 +11,7 @@ import { compareVersions, releasesBehind, type Release } from "@/lib/pwa/release
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 const SEEN_KEY = "tvtime:update-seen";
-// Stands in for a commit when the only update signal is a waiting service
+// Stands in for a version when the only update signal is a waiting service
 // worker (no version.json answer to key on).
 const SW_WAITING_KEY = "sw-waiting";
 
@@ -100,15 +100,17 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
   }, [needRefresh, updateServiceWorker]);
 
   const outdated = isOutdated(CURRENT_BUILD, latestBuild);
-  const updateAvailable = needRefresh || outdated;
+  // version.json's answer wins once known, so a waiting worker for a
+  // same-version deploy isn't announced as an update either.
+  const updateAvailable = latestBuild ? outdated : needRefresh;
   const releases = latestBuild && latestBuild.releases.length > 0 ? latestBuild.releases : (bundledReleases as Release[]);
-  const updateKey = latestBuild?.commit ?? SW_WAITING_KEY;
+  const updateKey = latestBuild?.version ?? SW_WAITING_KEY;
   const latestVersion =
     latestBuild && compareVersions(latestBuild.version, CURRENT_BUILD.version) > 0 ? latestBuild.version : CURRENT_BUILD.version;
 
   // Clears the dot without waiting for the update to install - a user may
-  // read the notes and defer. Keyed on the deployed commit, so a later
-  // deploy raises it again.
+  // read the notes and defer. Keyed on the deployed version, so a later
+  // release raises it again.
   const markUpdateSeen = useCallback(() => {
     setSeen(updateKey);
     try {

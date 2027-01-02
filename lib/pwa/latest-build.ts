@@ -1,4 +1,4 @@
-import { isRelease, type Release } from "@/lib/pwa/releases";
+import { compareVersions, isRelease, type Release } from "@/lib/pwa/releases";
 
 export type BuildInfo = { version: string; commit: string };
 
@@ -13,10 +13,13 @@ export const CURRENT_BUILD: BuildInfo = {
 
 // "local" is what a non-Cloudflare build (dev server, local `vite build`)
 // reports - there's no deployed build to compare against, so never nag.
+// Otherwise compared by version, not commit: a push that doesn't bump the
+// version is a new commit under the same number, and flagging it told people
+// on 2.4.51 to update to 2.4.51. The service worker still picks those up.
 export function isOutdated(current: BuildInfo, latest: BuildInfo | null): boolean {
   if (!latest) return false;
   if (current.commit === "local" || latest.commit === "local") return false;
-  return current.commit !== latest.commit;
+  return compareVersions(latest.version, current.version) > 0;
 }
 
 // The newest deployed build, or null if it can't be determined (offline, or
